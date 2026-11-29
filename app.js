@@ -3821,6 +3821,9 @@ const normRef = (t) => String(t || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 async function refCheck(R) {
   if (R.length < 6 || R.length > 40) return 'Colle le numéro de référence de l’EMT (6 à 40 lettres ou chiffres).';
   try { const s = await getDoc(doc(db, 'emtRefs', R)); if (s.exists()) { const d = s.data(), t = tsMs(d.le);
+    // v96 : la référence d'une commande annulée (ou qui ne porte plus ce numéro) peut resservir.
+    let libre = false; try { const cs = d.cmd ? await getDoc(doc(db, 'commandes', d.cmd)) : null; libre = !!cs && cs.exists() && (cs.data().statut === 'annulee' || (!!cs.data().emtRef && cs.data().emtRef !== R)); } catch (e) {}
+    if (!libre)
     return '⛔ Ce numéro est déjà utilisé : ' + (d.client || '?') + (d.livreurNom ? ' · ' + d.livreurNom : '') + (t ? ' · ' + new Date(t).toLocaleDateString('fr-CA', { weekday: 'short', day: 'numeric', month: 'short' }) + ' ' + hm(t) : '') + (d.parNom ? ' (confirmé par ' + d.parNom + ')' : '') + '. Vérifie : c’est sûrement un autre EMT.'; } } catch (e) {}
   return '';
 }
@@ -4244,7 +4247,7 @@ async function detteSweep() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 95;
+const APP_V = 96;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
