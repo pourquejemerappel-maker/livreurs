@@ -854,11 +854,10 @@ function renderNew() {
     (f.meth !== 'cash' ? '<label class="chk"><input type="checkbox" id="nfRecu" ' + (f.recu ? 'checked' : '') + '> ' + (f.meth === 'cry' ? 'Crypto' : 'EMT') + ' déjà reçu' + (f.recu ? '' : ' <span class="small">(sinon le livreur attend ta confirmation)</span>') + '</label>' : '') +
     (f.meth === 'cry' && f.recu ? '<div class="small" style="margin:2px 0 4px"><b style="color:var(--text)">Quelle crypto ?</b> (obligatoire)</div><div class="seg" id="nfCoin">' + COINS.map((x) => '<button data-k="' + x[0] + '" class="' + (f.coin === x[0] ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div>' +
       (f.coin === 'autre' ? '<input id="nfCoinA" placeholder="Laquelle ? (ex. LTC)" value="' + esc(f.coinA || '') + '">' : '') : '') +
-    (f.plus ? '<input id="nfTel" placeholder="Téléphone du client (optionnel)" inputmode="tel" value="' + esc(f.tel) + '">' +
-      '<div class="small" style="margin-bottom:4px">Frais de livraison</div><div class="seg" id="nfFee">' + [0, 20, 30, 40].map((v) => '<button data-v="' + v + '" class="' + (f.frais === v ? 'on' : '') + '">' + (v ? '+' + v + ' $' : 'Aucun') + '</button>').join('') + '</div>' +
-      '<input id="nfNote" placeholder="Note pour le livreur (optionnel)" value="' + esc(f.note) + '">'
-      : '<button class="linkbtn" id="nfPlus">+ Téléphone, frais, note</button>') +
-    '<div class="small" style="margin-bottom:8px">Total : <b style="color:var(--text)">' + tot + ' $</b></div>' +
+    (f.plus ? '<div class="small" style="margin-bottom:4px">Frais de livraison ($) · laisse vide = aucun frais</div>' + // v95 : montant libre, plus de téléphone ni de note
+      '<input id="nfFeeIn" type="text" inputmode="decimal" placeholder="0" value="' + (f.frais ? esc(String(f.frais)) : '') + '" style="font-size:20px;font-weight:800">'
+      : '<button class="linkbtn" id="nfPlus">+ Frais de livraison</button>') +
+    '<div class="small" style="margin-bottom:8px">Total : <b style="color:var(--text)" id="nfTotV">' + tot + ' $</b></div>' +
     '<div id="nfAssign"></div><div class="err" id="nfErr"></div>' +
     '<div class="two"><button class="btn ghost" id="nfCancel">Annuler</button><button class="btn ghost" id="nfKeep">Garder sans assigner</button></div></div>';
   const on = (id, ev, fn) => { const el = $(id); if (el) el[ev] = fn; };
@@ -876,7 +875,7 @@ function renderNew() {
   document.querySelectorAll('#nfCoin button').forEach((b) => { b.onclick = () => { f.coin = b.dataset.k; renderNew(); }; });
   if ($('nfCoinA')) $('nfCoinA').oninput = (e) => { f.coinA = e.target.value; };
   document.querySelectorAll('#nfMeth button').forEach((b) => { b.onclick = () => { f.meth = b.dataset.m; if (f.meth === 'mix' && !f.cashPart) f.cashPart = Math.round(totalOf(f) / 20) * 10; renderNew(); }; });
-  document.querySelectorAll('#nfFee button').forEach((b) => { b.onclick = () => { f.frais = Number(b.dataset.v); renderNew(); }; });
+  on('nfFeeIn', 'oninput', (e) => { const v = Math.round(Number(String(e.target.value).replace(',', '.').replace(/[^0-9.]/g, '')) || 0); f.frais = v > 0 ? v : 0; const t = $('nfTotV'); if (t) t.textContent = totalOf(f) + ' $'; });
   if (focusId && $(focusId) && focusId.indexOf('nf') === 0) { const el = $(focusId); el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) {} }
   drawNfSugs(); drawAssign();
 }
@@ -4245,7 +4244,7 @@ async function detteSweep() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 94;
+const APP_V = 95;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
