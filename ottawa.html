@@ -67,14 +67,15 @@ const donOk = (d) => !d.statut || d.statut === 'ok';
 // v91 : dépenses de Fafa (« Achat ballon »), 150 $ max par 7 jours, photo de facture obligatoire, Wayne approuve plus tard.
 const DEP_MAX = 150, DEP_RAISON = 'Achat ballon';
 // v96 : vente payée par Interac (toujours reçu par Wayne) : montant + n° de référence (unique), Wayne confirme.
-const intVal = (x) => (x.paie !== 'interac' || x.istat === 'non' ? 0 : Number(x.montantDit != null ? x.montantDit : x.interac) || 0);
+const intVal = (x) => (x.paie !== 'interac' || x.istat === 'non' || x.annulee ? 0 : // v98 : vente annulée = son EMT aussi (Fafa le réécrit sur la bonne vente)
+   Number(x.montantDit != null ? x.montantDit : x.interac) || 0);
 // v97 : 📜 Historique jour par jour (Fafa et Wayne) : chaque vente (💵 Cash / 📲 EMT), argent remis, dépenses ; reste d'avant → fin de journée.
 function histHtml(k) {
   if (!S.hist) return '<button class="ghost" id="hOpen" style="margin-top:12px">📜 Historique jour par jour</button>';
   const N = S.hist.n, today = jourDe(Date.now()), k0 = today - (N - 1) * 86400000 - 3 * 3600000, E = [];
   S.ventes.forEach((x) => { const t = ms(x.le), it = intVal(x), q = '1 ' + (x.P ? 'P' : 'L'), sq = x.P ? '🟦 ' : '🟩 ';
     const st = x.istat === 'ok' ? ' ✓' : x.istat === 'non' ? ' ❌ pas reçu' : ' ⏳', nv = x.refs && x.refs.length > 1 ? ' (' + x.refs.length + ' virements)' : '';
-    if (x.annulee) E.push({ t, v: -it, lab: '❌ ' + q + ' · ' + hm(t) + ' · annulée' + (it ? ' · 📲 EMT ' + money(it) + ' reçu quand même' : ''), c: '#71717a' });
+    if (x.annulee) E.push({ t, v: -it, lab: '❌ ' + q + ' · ' + hm(t) + ' · annulée' + (x.paie === 'interac' ? ' · EMT annulé aussi' : ''), c: '#71717a' });
     else if (x.paie === 'interac') E.push({ t, v: x.part - it, lab: sq + q + ' · ' + hm(t) + (x.mix ? ' · 💵 Cash + 📲 EMT ' : ' · 📲 EMT ') + money(x.istat === 'ok' && x.montantDit != null ? x.montantDit : x.interac) + nv + st, val: '+' + money(x.part) + ' − ' + money(it) + ' = ' + (x.part - it < 0 ? '−' : '+') + money(Math.abs(x.part - it)), c: '#86efac' });
     else E.push({ t, v: x.part, lab: sq + q + ' · ' + hm(t) + ' · 💵 Cash', c: '#fcd34d' }); });
   S.remises.filter((r) => r.statut === 'recue').forEach((r) => { const t = ms(r.le), m = Number(r.montantDit != null ? r.montantDit : r.montant) || 0; E.push({ t, v: -m, lab: '💵 Donné à Wayne · ' + hm(t), c: '#93c5fd' }); });
@@ -270,7 +271,7 @@ function drawFafa(box) {
         if (!(vs[i].m > 0 && vs[i].m <= 5000)) { S.err = 'Virement ' + (i + 1) + ' : écris le montant.'; return draw(); }
         if (vs[i].ref.length < 6 || vs[i].ref.length > 40) { S.err = 'Virement ' + (i + 1) + ' : écris le n° de référence (6 caractères ou plus).'; return draw(); }
         if (vs.findIndex((z) => z.ref === vs[i].ref) !== i) { S.err = 'Le même n° de référence est écrit deux fois.'; return draw(); }
-        try { const ex = await getDoc(doc(db, 'ot_refs', vs[i].ref)); if (ex.exists()) { S.err = 'Virement ' + (i + 1) + ' : ce n° de référence a déjà servi.'; return draw(); } } catch (e) {}
+        try { const ex = await getDoc(doc(db, 'ot_refs', vs[i].ref)); if (ex.exists()) { const old = S.ventes.find((y) => y.id === ex.data().vente); if (!(old && old.annulee)) { S.err = 'Virement ' + (i + 1) + ' : ce n° de référence a déjà servi.'; return draw(); } } } catch (e) {} // v98 : réf. d'une vente annulée = réutilisable
       }
       const tot = Math.round(vs.reduce((a, v) => a + v.m, 0) * 100) / 100;
       Object.assign(d, { paie: 'interac', interac: tot, ref: vs[0].ref, istat: 'attente' }); if (vs.length > 1) d.refs = vs; if (sl.mix) d.mix = true;
@@ -383,7 +384,7 @@ function drawWayne(box) {
     else h += '<button class="go" style="margin-top:10px" data-dwok="' + d.id + '">✅ J’approuve</button><div class="two" style="margin-top:6px"><button class="ghost" data-dwdf="' + d.id + '">✏️ Montant différent</button><button class="ghost" data-dwno="' + d.id + '">❌ Refuser</button></div>';
     h += '</div>';
   });
-  S.ventes.filter((x) => x.paie === 'interac' && x.istat === 'attente').forEach((x) => {
+  S.ventes.filter((x) => x.paie === 'interac' && x.istat === 'attente' && !x.annulee).forEach((x) => {
     const fm = f && f.id === x.id ? f : null;
     h += '<div class="card" style="border:2px solid #f5b301"><b class="gold" style="font-size:17px">📲 EMT de la vente de Fafa · ' + money(x.interac) + '</b><div class="sm">' + jourTxt(jourDe(ms(x.le))) + ' · ' + hm(ms(x.le)) + ' · 1 ' + (x.P ? 'P' : 'L') + (x.annulee ? ' (vente annulée)' : '') + '</div>' + (x.refs && x.refs.length > 1 ? x.refs.map((v, i) => '<div class="row"><span>Virement ' + (i + 1) + ' · ' + esc(v.ref) + '</span><b>' + money(v.m) + '</b></div>').join('') : '<div class="row"><span>Référence</span><b>' + esc(x.ref || '') + '</b></div>') + '<div class="sm">Vérifie ton compte, puis :</div>';
     if (fm && fm.t === 'intDiff') h += '<div class="sm" style="margin-top:8px">Montant vraiment reçu ($)</div><input id="iwM" type="text" inputmode="decimal" value="' + esc(fm.m) + '"><div class="err">' + esc(S.err) + '</div><div class="two"><button class="ghost" id="fX">Retour</button><button class="go" data-iok2="' + x.id + '">Confirmer</button></div>';
