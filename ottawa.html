@@ -68,6 +68,37 @@ const donOk = (d) => !d.statut || d.statut === 'ok';
 const DEP_MAX = 150, DEP_RAISON = 'Achat ballon';
 // v96 : vente payée par Interac (toujours reçu par Wayne) : montant + n° de référence (unique), Wayne confirme.
 const intVal = (x) => (x.paie !== 'interac' || x.istat === 'non' ? 0 : Number(x.montantDit != null ? x.montantDit : x.interac) || 0);
+// v97 : 📜 Historique jour par jour (Fafa et Wayne) : chaque vente (💵 Cash / 📲 EMT), argent remis, dépenses ; reste d'avant → fin de journée.
+function histHtml(k) {
+  if (!S.hist) return '<button class="ghost" id="hOpen" style="margin-top:12px">📜 Historique jour par jour</button>';
+  const N = S.hist.n, today = jourDe(Date.now()), k0 = today - (N - 1) * 86400000 - 3 * 3600000, E = [];
+  S.ventes.forEach((x) => { const t = ms(x.le), it = intVal(x), q = '1 ' + (x.P ? 'P' : 'L'), sq = x.P ? '🟦 ' : '🟩 ';
+    const st = x.istat === 'ok' ? ' ✓' : x.istat === 'non' ? ' ❌ pas reçu' : ' ⏳', nv = x.refs && x.refs.length > 1 ? ' (' + x.refs.length + ' virements)' : '';
+    if (x.annulee) E.push({ t, v: -it, lab: '❌ ' + q + ' · ' + hm(t) + ' · annulée' + (it ? ' · 📲 EMT ' + money(it) + ' reçu quand même' : ''), c: '#71717a' });
+    else if (x.paie === 'interac') E.push({ t, v: x.part - it, lab: sq + q + ' · ' + hm(t) + (x.mix ? ' · 💵 Cash + 📲 EMT ' : ' · 📲 EMT ') + money(x.istat === 'ok' && x.montantDit != null ? x.montantDit : x.interac) + nv + st, val: '+' + money(x.part) + ' − ' + money(it) + ' = ' + (x.part - it < 0 ? '−' : '+') + money(Math.abs(x.part - it)), c: '#86efac' });
+    else E.push({ t, v: x.part, lab: sq + q + ' · ' + hm(t) + ' · 💵 Cash', c: '#fcd34d' }); });
+  S.remises.filter((r) => r.statut === 'recue').forEach((r) => { const t = ms(r.le), m = Number(r.montantDit != null ? r.montantDit : r.montant) || 0; E.push({ t, v: -m, lab: '💵 Donné à Wayne · ' + hm(t), c: '#93c5fd' }); });
+  S.recus.forEach((r) => { const t = ms(r.le); E.push({ t, v: -(Number(r.montant) || 0), lab: '💵 Reçu par Wayne · ' + hm(t), c: '#93c5fd' }); });
+  S.deps.forEach((d) => { const v = depVal(d); if (!v) return; const t = ms(d.le); E.push({ t, v: -v, lab: '🧾 Dépense · ' + DEP_RAISON + ' · ' + hm(t) + (d.statut === 'attente' ? ' ⏳' : ' ✓'), c: '#fca5a5' }); });
+  const W = E.filter((e) => e.t >= k0).sort((a, b) => a.t - b.t), sum = W.reduce((a, e) => a + e.v, 0);
+  let run = k.du - sum; const days = [];
+  for (let i = N - 1; i >= 0; i--) { const j = today - i * 86400000, L = W.filter((e) => Math.abs(jourDe(e.t) - j) < 3 * 3600000); const st = run, tot = L.reduce((a, e) => a + e.v, 0); run += tot; days.push({ j, L, st, tot, fin: run }); }
+  const sg = (v) => (v < 0 ? '−' : '+') + money(Math.abs(v)), fm = (v) => (v < 0 ? '−' + money(-v) : money(v));
+  let h = '<div class="card" style="margin-top:12px"><div class="row" style="border:0"><b>📜 Historique jour par jour</b><button class="link" id="hClose">Fermer</button></div><div class="two" style="margin-bottom:8px"><button class="' + (N === 2 ? 'go' : 'ghost') + '" data-hn="2">2 jours</button><button class="' + (N === 7 ? 'go' : 'ghost') + '" data-hn="7">1 semaine</button></div>';
+  days.reverse().forEach((d) => {
+    h += '<div style="background:var(--card2);border-radius:14px;padding:10px 12px;margin-top:10px"><div class="row" style="border:0;padding:0 0 6px"><b style="font-size:13px;letter-spacing:1px">' + esc(jourTxt(d.j).toUpperCase()) + '</b><b class="gold" style="font-size:13px">fin de journée : ' + fm(d.fin) + '</b></div>';
+    h += '<div class="row" style="font-size:14px"><span>Début (reste d’avant)</span><b>' + fm(d.st) + '</b></div>';
+    if (!d.L.length) h += '<div class="sm" style="padding:6px 0">Rien ce jour-là.</div>';
+    d.L.forEach((e) => { h += '<div class="row" style="font-size:14px;gap:8px"><span style="text-align:left">' + esc(e.lab) + '</span><b style="color:' + e.c + ';white-space:nowrap">' + (e.val || sg(e.v)) + '</b></div>'; });
+    h += '<div class="row" style="border:0;font-weight:900"><span>Total du jour</span><span class="gold">' + sg(d.tot) + '</span></div></div>';
+  });
+  return h + '<div class="sm c" style="margin-top:8px">Montant positif = ce que Fafa doit à Wayne · négatif = ce que Wayne doit à Fafa.</div></div>';
+}
+function histBind(box) {
+  const a = box.querySelector('#hOpen'); if (a) a.onclick = () => { S.hist = { n: 7 }; draw(); };
+  const c = box.querySelector('#hClose'); if (c) c.onclick = () => { S.hist = null; draw(); };
+  box.querySelectorAll('[data-hn]').forEach((b) => { b.onclick = () => { S.hist.n = +b.dataset.hn; draw(); }; });
+}
 const normRef = (r) => String(r || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const depVal = (d) => (d.statut === 'refuse' ? 0 : Number(d.montantDit != null ? d.montantDit : d.montant) || 0);
 const dep7 = () => S.deps.filter((d) => Date.now() - ms(d.le) < 7 * 86400000).reduce((a, d) => a + depVal(d), 0);
@@ -172,19 +203,23 @@ function drawFafa(box) {
     h += '<div class="card warn"><b class="gold">✏️ Wayne a approuvé ta dépense à ' + money(d.montantDit) + ' (au lieu de ' + money(d.montant) + ')</b><button class="ghost" style="margin-top:8px;padding:10px" data-dfvu="' + d.id + '">OK, vu</button></div>';
   });
   S.ventes.filter((x) => x.paie === 'interac' && !x.vuI && (x.istat === 'non' || (x.istat === 'ok' && x.montantDit != null && x.montantDit !== x.interac))).forEach((x) => {
-    h += x.istat === 'non' ? '<div class="card" style="background:#2a0f0f;border-color:#7f1d1d"><b class="red">❌ Wayne n’a pas reçu l’Interac de ' + money(x.interac) + '</b><div class="sm">réf. ' + esc(x.ref || '') + ' · ' + money(x.interac) + ' remis dans « À remettre »</div><button class="ghost" style="margin-top:8px;padding:10px" data-ivu="' + x.id + '">OK, vu</button></div>'
-      : '<div class="card warn"><b class="gold">✏️ Wayne a reçu ' + money(x.montantDit) + ' en Interac (au lieu de ' + money(x.interac) + ')</b><button class="ghost" style="margin-top:8px;padding:10px" data-ivu="' + x.id + '">OK, vu</button></div>';
+    h += x.istat === 'non' ? '<div class="card" style="background:#2a0f0f;border-color:#7f1d1d"><b class="red">❌ Wayne n’a pas reçu l’EMT de ' + money(x.interac) + '</b><div class="sm">réf. ' + esc(x.ref || '') + ' · ' + money(x.interac) + ' remis dans « À remettre »</div><button class="ghost" style="margin-top:8px;padding:10px" data-ivu="' + x.id + '">OK, vu</button></div>'
+      : '<div class="card warn"><b class="gold">✏️ Wayne a reçu ' + money(x.montantDit) + ' en EMT (au lieu de ' + money(x.interac) + ')</b><button class="ghost" style="margin-top:8px;padding:10px" data-ivu="' + x.id + '">OK, vu</button></div>';
   });
   h += notifCard();
   h += '<div class="card c"><div class="sm">📦 Mon stock</div><div class="stk"><div><div class="big">' + k.stockP + '</div><span>P</span></div><div><div class="big">' + k.stockL + '</div><span>L</span></div></div></div>';
   if (S.sale) { const sl = S.sale;
-    h += '<div class="card"><b style="font-size:18px">🛒 1 ' + sl.t + ' vendue · comment le client a payé ?</b><div class="two" style="margin-top:10px"><button class="' + (sl.mode === 'cash' ? 'go' : 'ghost') + '" data-sm="cash">💵 Cash</button><button class="' + (sl.mode === 'interac' ? 'go' : 'ghost') + '" data-sm="interac">📲 Interac</button></div>' +
-      (sl.mode === 'interac' ? '<div class="sm" style="margin-top:10px">Reçu par Wayne · montant ($)</div><input id="slM" type="text" inputmode="decimal" value="' + esc(sl.m) + '"><div class="sm">N° de référence Interac</div><input id="slR" value="' + esc(sl.ref) + '" autocapitalize="characters"><button class="link" id="slPaste">📋 Coller</button>' : '') +
+    h += '<div class="card"><b style="font-size:18px">🛒 1 ' + sl.t + ' vendue · comment le client a payé ?</b><div class="two" style="margin-top:10px"><button class="' + (sl.mode === 'cash' ? 'go' : 'ghost') + '" data-sm="cash">💵 Cash</button><button class="' + (sl.mode === 'interac' ? 'go' : 'ghost') + '" data-sm="interac">📲 EMT</button></div>' +
+      (sl.mode === 'cash' && !sl.mix ? '<button class="link" id="slMix" style="margin-top:8px">➕ EMT (une partie payée par EMT)</button>' : '') +
+      (sl.mode === 'cash' && sl.mix ? '<div class="sm" style="margin-top:10px">💵 Le reste est payé cash · partie EMT :</div>' : '') +
+      (sl.mode === 'interac' || sl.mix ? sl.vs.map((v, i) => '<div style="background:var(--card2);border-radius:12px;padding:10px;margin-top:8px"><div class="row" style="border:0;padding:0"><span class="sm">Virement ' + (i + 1) + ' · montant ($) · reçu par Wayne</span>' + (i ? '<button class="link red" data-slrm="' + i + '">Enlever</button>' : '') + '</div><input data-slm="' + i + '" type="text" inputmode="decimal" value="' + esc(v.m) + '"><div class="sm">N° de référence</div><input data-slr="' + i + '" value="' + esc(v.ref) + '" autocapitalize="characters"><button class="link" data-slp="' + i + '">📋 Coller</button></div>').join('') +
+        (sl.vs.length < 5 ? '<button class="ghost" id="slAdd" style="margin-top:8px;border-style:dashed">➕ Ajouter un autre virement</button>' : '') +
+        '<div class="sm" style="margin-top:8px">Total EMT : <b class="gold" id="slTot">' + money(sl.vs.reduce((a, v) => a + (Number(String(v.m).replace(',', '.')) || 0), 0)) + '</b> · ' + sl.vs.length + ' virement' + (sl.vs.length > 1 ? 's' : '') + '</div>' : '') +
       '<div class="err">' + esc(S.err) + '</div><div class="two" style="margin-top:8px"><button class="ghost" id="slX">Retour</button><button class="go" id="slGo"' + (S.busy ? ' disabled' : '') + '>Enregistrer</button></div></div>'; }
   else h += '<div class="two"><button class="go sell" id="vP"' + (k.stockP < 1 || S.busy ? ' disabled' : '') + '>➕ 1 P vendue</button><button class="go sell" id="vL"' + (k.stockL < 1 || S.busy ? ' disabled' : '') + '>➕ 1 L vendue</button></div>';
   h += '<div class="err c">' + esc(S.err) + '</div>';
-  h += k.du < 0 ? '<div class="card c" style="margin-top:6px"><div class="sm">Wayne te doit</div><div class="big grn" style="font-size:34px">' + money(-k.du) + '</div><div class="sm">ta part des ventes payées en Interac</div>'
-    : '<div class="card c" style="margin-top:6px"><div class="sm">À remettre à Wayne (tout ce qui s’accumule)</div><div class="big gold" style="font-size:34px">' + money(k.du) + '</div>' + (k.intAtt ? '<div class="sm">dont ' + money(k.intAtt) + ' d’Interac enlevés · ⏳ Wayne doit confirmer</div>' : '');
+  h += k.du < 0 ? '<div class="card c" style="margin-top:6px"><div class="sm">Wayne te doit</div><div class="big grn" style="font-size:34px">' + money(-k.du) + '</div><div class="sm">ta part des ventes payées par EMT</div>'
+    : '<div class="card c" style="margin-top:6px"><div class="sm">À remettre à Wayne (tout ce qui s’accumule)</div><div class="big gold" style="font-size:34px">' + money(k.du) + '</div>' + (k.intAtt ? '<div class="sm">dont ' + money(k.intAtt) + ' d’EMT enlevés · ⏳ Wayne doit confirmer</div>' : '');
   S.remises.filter((r) => Date.now() - ms(r.le) < 3 * 86400000).slice(-3).forEach((r) => {
     h += '<div class="sm grn" style="margin-top:6px">✅ ' + money(r.montant) + ' donné à Wayne · ' + jourTxt(jourDe(ms(r.le))) + ' ' + hm(ms(r.le)) + '</div>'; });
   if (S.give) h += '<div style="text-align:left;margin-top:10px"><div class="sm">Montant donné à Wayne ($)</div><input id="gM" type="number" inputmode="decimal" value="' + esc(S.give.m) + '"><div class="two"><button class="ghost" id="gX">Retour</button><button class="go" id="gGo">Donné</button></div></div>';
@@ -209,26 +244,37 @@ function drawFafa(box) {
     const t = x.P ? 'P' : 'L', o = t === 'P' ? 'L' : 'P', when = (jourDe(ms(x.le)) === jourDe(Date.now()) ? '' : jourTxt(jourDe(ms(x.le))) + ' · ') + hm(ms(x.le));
     if (x.annulee) return '<div class="row" style="opacity:.7"><span><s>' + when + '</s></span><span><s>1 ' + t + '</s> <span class="red">annulée ' + hm(ms(x.annuleLe)) + ' · remise au stock</span></span></div>';
     if (S.open.v === x.id) return '<div style="background:var(--card2);border-radius:12px;padding:10px;margin:4px 0"><div class="row" style="border:0"><b>' + when + '</b><b>1 ' + t + '</b></div><div class="two"><button class="ghost" data-mod="chg|' + x.id + '"' + ((o === 'P' ? k.stockP : k.stockL) < 1 ? ' disabled' : '') + '>✏️ Changer en ' + o + '</button><button class="ghost red" data-mod="ann|' + x.id + '">❌ Annuler</button></div><div class="sm c" style="margin-top:6px">Annuler remet 1 ' + t + ' dans ton stock.</div></div>';
-    const it = x.paie === 'interac' ? ' · 📲 ' + money(x.istat === 'ok' && x.montantDit != null ? x.montantDit : x.interac) + (x.istat === 'ok' ? ' ✓' : x.istat === 'non' ? ' ❌' : ' ⏳') : ' · 💵';
+    const it = x.paie === 'interac' ? (x.mix ? ' · 💵 + 📲 ' : ' · 📲 ') + money(x.istat === 'ok' && x.montantDit != null ? x.montantDit : x.interac) + (x.istat === 'ok' ? ' ✓' : x.istat === 'non' ? ' ❌' : ' ⏳') : ' · 💵';
     return '<div class="row" data-op="' + x.id + '" style="cursor:pointer"><span>' + when + '</span><span>1 ' + t + it + ' ›</span></div>';
   }).join('') + '</div>';
+  h += histHtml(k);
   box.innerHTML = h;
-  const sell = (t) => { S.sale = { t, mode: 'cash', m: '', ref: '' }; S.err = ''; draw(); };
-  box.querySelectorAll('[data-sm]').forEach((b) => { b.onclick = () => { S.sale.mode = b.dataset.sm; S.err = ''; draw(); }; });
-  if ($('slM')) $('slM').oninput = (e) => { S.sale.m = e.target.value; };
-  if ($('slR')) $('slR').oninput = (e) => { S.sale.ref = e.target.value; };
-  if ($('slPaste')) $('slPaste').onclick = async () => { try { const t = await navigator.clipboard.readText(); const m = (String(t).match(/[A-Za-z0-9]{6,40}/g) || []).filter((z) => /\d/.test(z)).sort((a, b) => b.length - a.length)[0]; if (m) { S.sale.ref = m; draw(); } } catch (e) {} };
+  histBind(box);
+  const sell = (t) => { S.sale = { t, mode: 'cash', vs: [{ m: '', ref: '' }] }; S.err = ''; draw(); };
+  box.querySelectorAll('[data-sm]').forEach((b) => { b.onclick = () => { S.sale.mode = b.dataset.sm; S.sale.mix = false; S.err = ''; draw(); }; });
+  const slTot = () => { const t = $('slTot'); if (t) t.textContent = money(S.sale.vs.reduce((a, v) => a + (Number(String(v.m).replace(',', '.')) || 0), 0)); };
+  box.querySelectorAll('[data-slm]').forEach((el) => { el.oninput = (e) => { S.sale.vs[+el.dataset.slm].m = e.target.value; slTot(); }; });
+  box.querySelectorAll('[data-slr]').forEach((el) => { el.oninput = (e) => { S.sale.vs[+el.dataset.slr].ref = e.target.value; }; });
+  box.querySelectorAll('[data-slrm]').forEach((el) => { el.onclick = () => { S.sale.vs.splice(+el.dataset.slrm, 1); draw(); }; });
+  if ($('slMix')) $('slMix').onclick = () => { S.sale.mix = true; draw(); };
+  if ($('slAdd')) $('slAdd').onclick = () => { S.sale.vs.push({ m: '', ref: '' }); draw(); };
+  box.querySelectorAll('[data-slp]').forEach((el) => { el.onclick = async () => { try { const t = await navigator.clipboard.readText(); const m = (String(t).match(/[A-Za-z0-9]{6,40}/g) || []).filter((z) => /\d/.test(z)).sort((a, b) => b.length - a.length)[0]; if (m) { S.sale.vs[+el.dataset.slp].ref = m; draw(); } } catch (e) {} }; });
   if ($('slX')) $('slX').onclick = () => { S.sale = null; S.err = ''; draw(); };
   box.querySelectorAll('[data-ivu]').forEach((b) => { b.onclick = () => setDoc(doc(db, 'ot_ventes', b.dataset.ivu), { vuI: true }, { merge: true }).catch((e) => { S.err = errTxt(e); draw(); }); });
   if ($('slGo')) $('slGo').onclick = async () => {
     if (S.busy) return; const sl = S.sale, t = sl.t, d = { par: auth.currentUser.uid, nom: S.nom, P: t === 'P' ? 1 : 0, L: t === 'L' ? 1 : 0, part: t === 'P' ? S.conf.partP : S.conf.partL, le: serverTimestamp() };
     const ref = doc(collection(db, 'ot_ventes')), b = writeBatch(db);
-    if (sl.mode === 'interac') {
-      const m = Math.round(Number(String(sl.m).replace(',', '.')) * 100) / 100, r = normRef(sl.ref);
-      if (!(m > 0 && m <= 5000)) { S.err = 'Écris le montant reçu par Interac.'; return draw(); }
-      if (r.length < 6 || r.length > 40) { S.err = 'Écris le n° de référence Interac (6 caractères ou plus).'; return draw(); }
-      try { const ex = await getDoc(doc(db, 'ot_refs', r)); if (ex.exists()) { S.err = 'Ce n° de référence a déjà servi.'; return draw(); } } catch (e) {}
-      Object.assign(d, { paie: 'interac', interac: m, ref: r, istat: 'attente' }); b.set(doc(db, 'ot_refs', r), { vente: ref.id, le: serverTimestamp() });
+    if (sl.mode === 'interac' || sl.mix) {
+      const vs = sl.vs.map((v) => ({ m: Math.round(Number(String(v.m).replace(',', '.')) * 100) / 100, ref: normRef(v.ref) }));
+      for (let i = 0; i < vs.length; i++) {
+        if (!(vs[i].m > 0 && vs[i].m <= 5000)) { S.err = 'Virement ' + (i + 1) + ' : écris le montant.'; return draw(); }
+        if (vs[i].ref.length < 6 || vs[i].ref.length > 40) { S.err = 'Virement ' + (i + 1) + ' : écris le n° de référence (6 caractères ou plus).'; return draw(); }
+        if (vs.findIndex((z) => z.ref === vs[i].ref) !== i) { S.err = 'Le même n° de référence est écrit deux fois.'; return draw(); }
+        try { const ex = await getDoc(doc(db, 'ot_refs', vs[i].ref)); if (ex.exists()) { S.err = 'Virement ' + (i + 1) + ' : ce n° de référence a déjà servi.'; return draw(); } } catch (e) {}
+      }
+      const tot = Math.round(vs.reduce((a, v) => a + v.m, 0) * 100) / 100;
+      Object.assign(d, { paie: 'interac', interac: tot, ref: vs[0].ref, istat: 'attente' }); if (vs.length > 1) d.refs = vs; if (sl.mix) d.mix = true;
+      vs.forEach((v) => b.set(doc(db, 'ot_refs', v.ref), { vente: ref.id, le: serverTimestamp() }));
     }
     b.set(ref, d); S.busy = true; S.err = ''; draw();
     try { await b.commit(); S.sale = null; if (navigator.vibrate) navigator.vibrate(60); }
@@ -339,12 +385,12 @@ function drawWayne(box) {
   });
   S.ventes.filter((x) => x.paie === 'interac' && x.istat === 'attente').forEach((x) => {
     const fm = f && f.id === x.id ? f : null;
-    h += '<div class="card" style="border:2px solid #f5b301"><b class="gold" style="font-size:17px">📲 Interac de la vente de Fafa · ' + money(x.interac) + '</b><div class="sm">' + jourTxt(jourDe(ms(x.le))) + ' · ' + hm(ms(x.le)) + ' · 1 ' + (x.P ? 'P' : 'L') + (x.annulee ? ' (vente annulée)' : '') + '</div><div class="row"><span>Référence</span><b>' + esc(x.ref || '') + '</b></div><div class="sm">Vérifie ton compte, puis :</div>';
+    h += '<div class="card" style="border:2px solid #f5b301"><b class="gold" style="font-size:17px">📲 EMT de la vente de Fafa · ' + money(x.interac) + '</b><div class="sm">' + jourTxt(jourDe(ms(x.le))) + ' · ' + hm(ms(x.le)) + ' · 1 ' + (x.P ? 'P' : 'L') + (x.annulee ? ' (vente annulée)' : '') + '</div>' + (x.refs && x.refs.length > 1 ? x.refs.map((v, i) => '<div class="row"><span>Virement ' + (i + 1) + ' · ' + esc(v.ref) + '</span><b>' + money(v.m) + '</b></div>').join('') : '<div class="row"><span>Référence</span><b>' + esc(x.ref || '') + '</b></div>') + '<div class="sm">Vérifie ton compte, puis :</div>';
     if (fm && fm.t === 'intDiff') h += '<div class="sm" style="margin-top:8px">Montant vraiment reçu ($)</div><input id="iwM" type="text" inputmode="decimal" value="' + esc(fm.m) + '"><div class="err">' + esc(S.err) + '</div><div class="two"><button class="ghost" id="fX">Retour</button><button class="go" data-iok2="' + x.id + '">Confirmer</button></div>';
     else h += '<button class="go" style="margin-top:10px" data-iok="' + x.id + '">✅ Reçu</button><div class="two" style="margin-top:6px"><button class="ghost" data-idf="' + x.id + '">✏️ Montant différent</button><button class="ghost" data-ino="' + x.id + '">❌ Pas reçu</button></div>';
     h += '</div>';
   });
-  h += '<div class="card c"><div class="sm">' + (k.du < 0 ? '💚 Tu dois à Fafa (sa part des ventes payées en Interac)' : '💰 Ma part pas encore reçue') + '</div><div class="big ' + (k.du < 0 ? 'grn' : 'gold') + '">' + money(Math.abs(k.du)) + '</div><div class="sm">' + money(S.conf.partP) + ' par P · ' + money(S.conf.partL) + ' par L' + (k.depT ? ' · dépenses de Fafa enlevées : ' + money(k.depT) + (k.depAtt ? ' (dont ' + money(k.depAtt) + ' en attente)' : '') : '') + (k.intT ? ' · Interac reçus : ' + money(k.intT) + (k.intAtt ? ' (dont ' + money(k.intAtt) + ' à confirmer)' : '') : '') + '</div>';
+  h += '<div class="card c"><div class="sm">' + (k.du < 0 ? '💚 Tu dois à Fafa (sa part des ventes payées par EMT)' : '💰 Ma part pas encore reçue') + '</div><div class="big ' + (k.du < 0 ? 'grn' : 'gold') + '">' + money(Math.abs(k.du)) + '</div><div class="sm">' + money(S.conf.partP) + ' par P · ' + money(S.conf.partL) + ' par L' + (k.depT ? ' · dépenses de Fafa enlevées : ' + money(k.depT) + (k.depAtt ? ' (dont ' + money(k.depAtt) + ' en attente)' : '') : '') + (k.intT ? ' · EMT reçus : ' + money(k.intT) + (k.intAtt ? ' (dont ' + money(k.intAtt) + ' à confirmer)' : '') : '') + '</div>';
   if (f && f.t === 'recu') h += '<div style="text-align:left;margin-top:10px"><div class="sm">Montant reçu ($)</div><input id="fM" type="number" inputmode="decimal" value="' + esc(f.m) + '"><div class="err">' + esc(S.err) + '</div><div class="two"><button class="ghost" id="fX">Retour</button><button class="go" id="fGo">Confirmer</button></div></div>';
   else h += '<button class="go" id="bRecu" style="margin-top:10px">✅ J’ai reçu de l’argent</button>';
   h += '</div>';
@@ -381,7 +427,9 @@ function drawWayne(box) {
     return r; }).join('') || '<div class="sm" style="margin-top:6px">Rien encore.</div>') + '</div>';
   h += '<div class="c"><button class="link" id="bConf">⚙️ Changer ma part (P ' + money(S.conf.partP) + ' · L ' + money(S.conf.partL) + ')</button></div>';
   if (f && f.t === 'conf') h += '<div class="card"><div class="two"><div><div class="sm">Ma part par P</div><input id="cP" type="number" inputmode="decimal" value="' + esc(f.P) + '"></div><div><div class="sm">Ma part par L</div><input id="cL" type="number" inputmode="decimal" value="' + esc(f.L) + '"></div></div><div class="sm">Les ventes déjà faites gardent leur montant.</div><div class="err">' + esc(S.err) + '</div><div class="two"><button class="ghost" id="fX">Retour</button><button class="go" id="fGo">Enregistrer</button></div></div>';
+  h += histHtml(k);
   box.innerHTML = h;
+  histBind(box);
   const run = async (fn) => { if (S.busy) return; S.busy = true; try { await fn(); S.form = null; S.err = ''; } catch (e) { S.err = errTxt(e); } S.busy = false; draw(); };
   const rep = (id, o) => run(() => setDoc(doc(db, 'ot_remises', id), Object.assign({ repLe: serverTimestamp() }, o), { merge: true }));
   box.querySelectorAll('[data-rok]').forEach((b) => { b.onclick = () => rep(b.dataset.rok, { statut: 'recue' }); });
