@@ -76,7 +76,7 @@ function histHtml(k) {
   S.ventes.forEach((x) => { const t = ms(x.le), it = intVal(x), q = '1 ' + (x.P ? 'P' : 'L'), sq = x.P ? '🟦 ' : '🟩 ';
     const st = x.istat === 'ok' ? ' ✓' : x.istat === 'non' ? ' ❌ pas reçu' : ' ⏳', nv = x.refs && x.refs.length > 1 ? ' (' + x.refs.length + ' virements)' : '';
     if (x.annulee) E.push({ t, v: -it, lab: '❌ ' + q + ' · ' + hm(t) + ' · annulée' + (x.paie === 'interac' ? ' · EMT annulé aussi' : ''), c: '#71717a' });
-    else if (x.paie === 'interac') E.push({ t, v: x.part - it, lab: sq + q + ' · ' + hm(t) + (x.mix ? ' · 💵 Cash + 📲 EMT ' : ' · 📲 EMT ') + money(x.istat === 'ok' && x.montantDit != null ? x.montantDit : x.interac) + nv + st, val: '+' + money(x.part) + ' − ' + money(it) + ' = ' + (x.part - it < 0 ? '−' : '+') + money(Math.abs(x.part - it)), c: '#86efac' });
+    else if (x.paie === 'interac') E.push({ t, v: x.part - it, lab: sq + q + ' · ' + hm(t) + (x.mix ? ' · 💵 Cash + 📲 EMT ' : ' · 📲 EMT ') + money(x.istat === 'ok' && x.montantDit != null ? x.montantDit : x.interac) + nv + st, val: '+' + x.part + ' − ' + it + ' = ' + (x.part - it < 0 ? '−' : '+') + money(Math.abs(x.part - it)), c: '#86efac' });
     else E.push({ t, v: x.part, lab: sq + q + ' · ' + hm(t) + ' · 💵 Cash', c: '#fcd34d' }); });
   S.remises.filter((r) => r.statut === 'recue').forEach((r) => { const t = ms(r.le), m = Number(r.montantDit != null ? r.montantDit : r.montant) || 0; E.push({ t, v: -m, lab: '💵 Donné à Wayne · ' + hm(t), c: '#93c5fd' }); });
   S.recus.forEach((r) => { const t = ms(r.le); E.push({ t, v: -(Number(r.montant) || 0), lab: '💵 Reçu par Wayne · ' + hm(t), c: '#93c5fd' }); });
@@ -90,7 +90,11 @@ function histHtml(k) {
     h += '<div style="background:var(--card2);border-radius:14px;padding:10px 12px;margin-top:10px"><div class="row" style="border:0;padding:0 0 6px"><b style="font-size:13px;letter-spacing:1px">' + esc(jourTxt(d.j).toUpperCase()) + '</b><b class="gold" style="font-size:13px">fin de journée : ' + fm(d.fin) + '</b></div>';
     h += '<div class="row" style="font-size:14px"><span>Début (reste d’avant)</span><b>' + fm(d.st) + '</b></div>';
     if (!d.L.length) h += '<div class="sm" style="padding:6px 0">Rien ce jour-là.</div>';
-    d.L.forEach((e) => { h += '<div class="row" style="font-size:14px;gap:8px"><span style="text-align:left">' + esc(e.lab) + '</span><b style="color:' + e.c + ';white-space:nowrap">' + (e.val || sg(e.v)) + '</b></div>'; });
+    // v99 : au milieu le changement (petit), à droite le total accumulé jusque-là.
+    const G3 = 'display:grid;grid-template-columns:1fr auto 76px;gap:8px;align-items:center;';
+    if (d.L.length) h += '<div class="sm" style="' + G3 + 'padding:4px 2px"><span></span><span>changement</span><span style="text-align:right">total</span></div>';
+    let cu = d.st;
+    d.L.forEach((e) => { cu += e.v; h += '<div style="' + G3 + 'padding:6px 2px;border-bottom:1px solid var(--line);font-size:14px"><span style="text-align:left">' + esc(e.lab) + '</span><span style="color:' + e.c + ';font-size:12px;font-weight:700;white-space:nowrap">' + (e.val || sg(e.v)) + '</span><b style="text-align:right;white-space:nowrap">' + fm(cu) + '</b></div>'; });
     h += '<div class="row" style="border:0;font-weight:900"><span>Total du jour</span><span class="gold">' + sg(d.tot) + '</span></div></div>';
   });
   return h + '<div class="sm c" style="margin-top:8px">Montant positif = ce que Fafa doit à Wayne · négatif = ce que Wayne doit à Fafa.</div></div>';
