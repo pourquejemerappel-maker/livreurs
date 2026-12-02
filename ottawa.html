@@ -12,7 +12,7 @@
 <link rel="icon" href="ottawa-192.png?v=1">
 <link rel="manifest" href="ottawa.webmanifest?v=1">
 <title>Ottawa</title>
-<!-- Ottawa : interface séparée de Gotham, seulement pour Wayne et le livreur d'Ottawa (Fafa).
+<!-- Ottawa : interface séparée de Gotham, seulement pour Wayne et le livreur d'Ottawa (Boss).
      Une vente = un toucher (P ou L) ; Wayne voit seulement SA part (P 35 $, L 115 $) et le stock. -->
 <style>
   :root{--bg:#06140f;--card:#0d1f18;--card2:#132a21;--line:#1f3b30;--text:#eefcf5;--muted:#8fb3a3;--green:#22c55e;--gold:#fbbf24;--red:#f87171}
@@ -43,7 +43,7 @@
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, initializeAuth, inMemoryPersistence, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import { getFirestore, doc, getDoc, setDoc, deleteDoc, collection, onSnapshot, serverTimestamp, writeBatch } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import { getFirestore, doc, getDoc, setDoc, deleteDoc, collection, onSnapshot, serverTimestamp, writeBatch, query, where } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import { getMessaging, getToken, isSupported as msgSupported } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js';
 
 const firebaseConfig = {
@@ -58,18 +58,18 @@ const firebaseConfig = {
 try { const t = await (await fetch('app.js')).text(); const k = t.match(/apiKey:\s*'([^']+)'/); if (k) firebaseConfig.apiKey = k[1]; } catch (e) {}
 const app = initializeApp(firebaseConfig), auth = getAuth(app), db = getFirestore(app);
 const DOM = '@livreurs-app-6dafd.firebaseapp.com';
-// v90 : stock à accepter par Fafa + notifications (même service « notifier » que Gotham).
+// v90 : stock à accepter par Boss + notifications (même service « notifier » que Gotham).
 const NOTIFIER = 'https://notifier-279678565038.northamerica-northeast1.run.app';
 const VAPID = 'BKNZDBuUNQgPklKK0vtk_AlQH7eapf1NSdowusdoSsYW1frQp8_Q0pYNk_iGkgedZG3zSFn2gGgmUVVT0cy2YTo';
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
 const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const donOk = (d) => !d.statut || d.statut === 'ok';
-// v91 : dépenses de Fafa (« Achat ballon »), 150 $ max par 7 jours, photo de facture obligatoire, Wayne approuve plus tard.
+// v91 : dépenses de Boss (« Achat ballon »), 150 $ max par 7 jours, photo de facture obligatoire, Wayne approuve plus tard.
 const DEP_MAX = 150, DEP_RAISON = 'Achat ballon';
 // v96 : vente payée par Interac (toujours reçu par Wayne) : montant + n° de référence (unique), Wayne confirme.
-const intVal = (x) => (x.paie !== 'interac' || x.istat === 'non' || x.annulee ? 0 : // v98 : vente annulée = son EMT aussi (Fafa le réécrit sur la bonne vente)
+const intVal = (x) => (x.paie !== 'interac' || x.istat === 'non' || x.annulee ? 0 : // v98 : vente annulée = son EMT aussi (Boss le réécrit sur la bonne vente)
    Number(x.montantDit != null ? x.montantDit : x.interac) || 0);
-// v97 : 📜 Historique jour par jour (Fafa et Wayne) : chaque vente (💵 Cash / 📲 EMT), argent remis, dépenses ; reste d'avant → fin de journée.
+// v97 : 📜 Historique jour par jour (Boss et Wayne) : chaque vente (💵 Cash / 📲 EMT), argent remis, dépenses ; reste d'avant → fin de journée.
 function histHtml(k) {
   if (!S.hist) return '<button class="ghost" id="hOpen" style="margin-top:12px">📜 Historique jour par jour</button>';
   const N = S.hist.n, today = jourDe(Date.now()), k0 = today - (N - 1) * 86400000 - 3 * 3600000, E = [];
@@ -97,7 +97,7 @@ function histHtml(k) {
     d.L.forEach((e) => { cu += e.v; h += '<div style="' + G3 + 'padding:6px 2px;border-bottom:1px solid var(--line);font-size:14px"><span style="text-align:left">' + esc(e.lab) + '</span><span style="color:' + e.c + ';font-size:12px;font-weight:700;white-space:nowrap">' + (e.val || sg(e.v)) + '</span><b style="text-align:right;white-space:nowrap">' + fm(cu) + '</b></div>'; });
     h += '<div class="row" style="border:0;font-weight:900"><span>Total du jour</span><span class="gold">' + sg(d.tot) + '</span></div></div>';
   });
-  return h + '<div class="sm c" style="margin-top:8px">Montant positif = ce que Fafa doit à Wayne · négatif = ce que Wayne doit à Fafa.</div></div>';
+  return h + '<div class="sm c" style="margin-top:8px">Montant positif = ce que Boss doit à Wayne · négatif = ce que Wayne doit à Boss.</div></div>';
 }
 function histBind(box) {
   const a = box.querySelector('#hOpen'); if (a) a.onclick = () => { S.hist = { n: 7 }; draw(); };
@@ -151,14 +151,14 @@ const jourDe = (t) => { const d = new Date(t); if (d.getHours() < 6) d.setDate(d
 const jourTxt = (k) => new Date(k).toLocaleDateString('fr-CA', { weekday: 'short', day: 'numeric', month: 'short' });
 const errTxt = (e) => { const c = (e && e.code) || ''; if (/invalid-credential|wrong-password|user-not-found|invalid-email/.test(c)) return 'Nom ou mot de passe incorrect.'; if (/too-many/.test(c)) return 'Trop d’essais. Réessaie plus tard.'; if (/weak-password/.test(c)) return 'Mot de passe : 6 caractères au moins.'; if (/email-already/.test(c)) return 'Ce compte existe déjà.'; if (/permission/.test(c)) return 'Pas la permission.'; return (e && e.message) || String(e); };
 
-const S = { lmv: [], livs: [], role: null, nom: '', donMsg: {}, refus: null, deps: [], dep: null, photos: {}, sale: null, conf: { partP: 35, partL: 115 }, ventes: [], dons: [], recus: [], remises: [], comptes: [], give: null, users: [], cnt: null, err: '', busy: false, form: null, open: {} };
+const S = { pg: '', lpay: [], payLiv: '', payDay: 0, payG: null, lmv: [], livs: [], role: null, nom: '', donMsg: {}, refus: null, deps: [], dep: null, photos: {}, sale: null, conf: { partP: 35, partL: 115 }, ventes: [], dons: [], recus: [], remises: [], comptes: [], give: null, users: [], cnt: null, err: '', busy: false, form: null, open: {} };
 let stops = [];
 const stopAll = () => { stops.forEach((f) => { try { f(); } catch (e) {} }); stops = []; };
 
 // ---------- calculs ----------
 function calc() {
   const v = S.ventes.filter((x) => !x.annulee), P = (a, k) => a.reduce((s, x) => s + (Number(x[k]) || 0), 0);
-  // v100 : inventaire = stock de Fafa ; les livreurs se servent dedans (prise / remise) et vendent depuis leur stock à eux.
+  // v100 : inventaire = stock de Boss ; les livreurs se servent dedans (prise / remise) et vendent depuis leur stock à eux.
   const vF = v.filter((x) => !x.liv && !x.de), pr = S.lmv.filter((m) => m.type === 'prise'), re = S.lmv.filter((m) => m.type === 'remise');
   const dk = S.dons.filter(donOk), stockP = P(dk, 'P') - P(vF, 'P') - P(pr, 'P') + P(re, 'P'), stockL = P(dk, 'L') - P(vF, 'L') - P(pr, 'L') + P(re, 'L');
   const rok = S.remises.filter((r) => r.statut === 'recue').reduce((a, r) => a + (r.montantDit != null ? Number(r.montantDit) : Number(r.montant)) || 0, 0);
@@ -181,7 +181,7 @@ function livHist(uid, n) {
   const today = jourDe(Date.now()), k0 = today - (n - 1) * 86400000 - 3 * 3600000, E = [];
   S.lmv.filter((x) => x.liv === uid).forEach((x) => E.push({ t: ms(x.le), dP: x.type === 'prise' ? x.P : -x.P, dL: x.type === 'prise' ? x.L : -x.L, lab: x.type === 'prise' ? '📦 Pris dans l’inventaire' : '↩️ Remis à l’inventaire', c: x.type === 'prise' ? 'grn' : '' }));
   S.ventes.filter((x) => (x.liv && x.par === uid) || x.de === uid).forEach((x) => { const t = ms(x.le), q = x.P ? 'P' : 'L';
-    E.push({ t, dP: -(x.P || 0), dL: -(x.L || 0), lab: (x.P ? '🟦' : '🟩') + ' Vente 1 ' + q + (x.de ? ' · inscrite par Fafa' : ''), c: 'gold', id: x.annulee ? null : x.id });
+    E.push({ t, dP: -(x.P || 0), dL: -(x.L || 0), lab: (x.P ? '🟦' : '🟩') + ' Vente 1 ' + q + (x.de ? ' · inscrite par Boss' : ''), c: 'gold', id: x.annulee ? null : x.id });
     if (x.annulee) E.push({ t: ms(x.annuleLe) || t + 1, dP: x.P || 0, dL: x.L || 0, lab: '❌ Vente 1 ' + q + ' de ' + hm(t) + ' annulée', c: '' }); });
   E.sort((a, b) => a.t - b.t);
   let cP = 0, cL = 0; E.forEach((e) => { cP += e.dP; cL += e.dL; e.sP = cP; e.sL = cL; });
@@ -194,25 +194,35 @@ function livHist(uid, n) {
 }
 function drawLiv(box) {
   const k = calc(), me = livStock(auth.currentUser.uid), f = S.form;
+  const pg = S.pg || '', uid = auth.currentUser.uid, pc = payeCalc(uid);
   let h = head('Bonjour ' + esc(S.nom));
-  if (f && f.t === 'lmv') {
-    const max = f.type === 'prise' ? { P: k.stockP, L: k.stockL } : { P: me.P, L: me.L };
-    h += '<div class="card"><b style="font-size:18px">' + (f.type === 'prise' ? '📦 Prendre du stock' : '↩️ Remettre du stock à l’inventaire') + '</b><div class="sm" style="margin-top:6px">' + (f.type === 'prise' ? 'Dans l’inventaire : ' : 'Sur toi : ') + max.P + ' P · ' + max.L + ' L</div>' +
-      '<div class="two" style="margin-top:10px"><div><div class="sm">Petites (P)</div><input id="mP" type="number" inputmode="numeric" min="0" value="' + esc(f.P) + '"></div><div><div class="sm">Larges (L)</div><input id="mL" type="number" inputmode="numeric" min="0" value="' + esc(f.L) + '"></div></div>' +
-      '<div class="err">' + esc(S.err) + '</div><div class="two" style="margin-top:10px"><button class="ghost" id="fX">Retour</button><button class="go" id="mGo"' + (S.busy ? ' disabled' : '') + '>Confirmer</button></div></div>';
+  if (pg) h += backBar({ mv: '📦 Prendre / remettre du stock', paye: '💸 Ma paye', ventes: '🛒 Ventes de mon stock', hist: '📜 Mon historique' }[pg] || '');
+  if (!pg) {
+    S.lpay.filter((x) => x.statut === 'attente').forEach((x) => { h += '<div class="card" style="border:2px solid var(--gold)"><b class="gold">💵 Boss dit qu’il t’a donné ' + money(x.montant) + '</b><div class="sm">' + esc(jourTxt(jourDe(ms(x.le)))) + ' · ' + hm(ms(x.le)) + '</div><div class="two" style="margin-top:10px"><button class="ghost" style="color:#f87171" data-lpn="' + x.id + '">❌ Pas reçu</button><button class="go" data-lpo="' + x.id + '">✅ Reçu</button></div></div>'; });
+    h += '<div class="card c"><div class="sm">📦 Stock sur moi</div><div class="stk"><div><div class="big">' + me.P + '</div><span>P</span></div><div><div class="big">' + me.L + '</div><span>L</span></div></div><div class="sm" style="margin-top:4px">Inventaire de Boss : ' + k.stockP + ' P · ' + k.stockL + ' L</div><div class="err">' + esc(S.err) + '</div></div>';
+    h += menu([MI('paye', '💸', 'Ma paye', pc.du > 0 ? BADGE('Boss te doit ' + money(pc.du)) : pc.du < 0 ? 'tu dois ' + money(-pc.du) : '0 $'), MI('mv', '📦', 'Prendre / remettre du stock'), MI('ventes', '🛒', 'Ventes de mon stock', me.tP || me.tL ? (me.tP ? me.tP + ' P ' : '') + (me.tL ? me.tL + ' L ' : '') + 'aujourd’hui' : ''), MI('hist', '📜', 'Mon historique')]);
   }
-  if (f && f.t === 'lann') { const x = S.ventes.find((y) => y.id === f.id);
-    if (x) h += '<div class="card" style="border:2px solid var(--gold)"><b class="gold">❌ Annuler la vente ' + (x.P ? '🟦 1 P' : '🟩 1 L') + ' · ' + hm(ms(x.le)) + ' ?</b><div class="sm" style="margin-top:4px">La ' + (x.P ? 'P' : 'L') + ' revient dans ton stock sur toi. Rien à faire avec l’argent.</div><div class="err">' + esc(S.err) + '</div><div class="two" style="margin-top:10px"><button class="ghost" id="fX">Non</button><button class="go" style="background:#ef4444;color:#fff" id="aGo"' + (S.busy ? ' disabled' : '') + '>Oui, annuler</button></div></div>'; }
-  h += '<div class="card c"><div class="sm">📦 Stock sur moi</div><div class="stk"><div><div class="big">' + me.P + '</div><span>P</span></div><div><div class="big">' + me.L + '</div><span>L</span></div></div>' +
-    '<div class="sm" style="margin-top:8px">Les ventes sont inscrites par Fafa.</div>' + (f ? '' : '<div class="err">' + esc(S.err) + '</div>') + '</div>';
-  const box3 = (t, a, b) => '<div style="background:var(--card2);border-radius:12px;padding:8px 4px;text-align:center"><div class="sm">' + t + '</div><b style="font-size:19px">' + a + ' P · ' + b + ' L</b></div>';
-  h += '<div class="card"><div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">' + box3('🏠 Inventaire', k.stockP, k.stockL) + box3('🛵 Sur moi', me.P, me.L) + box3('✅ Vendu aujourd’hui', me.tP, me.tL) + '</div>' +
-    '<button class="ghost" id="mTake" style="margin-top:10px">📦 Prendre du stock dans l’inventaire</button><button class="ghost" id="mBack" style="margin-top:6px">↩️ Remettre du stock à l’inventaire</button></div>';
-  const mine = S.ventes.filter((x) => (x.de === auth.currentUser.uid || (x.liv && x.par === auth.currentUser.uid)) && !x.annulee).slice(-10).reverse();
-  h += '<div class="card"><b>Ventes de mon stock</b><div class="sm">inscrites par Fafa</div>' + (mine.length ? mine.map((x) => '<div class="row"><span>' + (x.P ? '🟦 1 P' : '🟩 1 L') + '</span><span class="sm">' + (jourDe(ms(x.le)) === jourDe(Date.now()) ? '' : jourTxt(jourDe(ms(x.le))) + ' ') + hm(ms(x.le)) + '</span></div>').join('') : '<div class="sm" style="margin-top:6px">Aucune vente.</div>') + '<div class="sm" style="margin-top:6px">Aucun argent ici : seulement le stock.</div></div>';
-  const n = S.hist ? S.hist.n : 1;
-  h += '<div class="card"><b>📜 Historique de mes transactions</b><div class="two" style="margin:8px 0"><button class="' + (n === 1 ? 'go' : 'ghost') + '" data-lhn="1" style="padding:8px">Aujourd’hui</button><button class="' + (n === 7 ? 'go' : 'ghost') + '" data-lhn="7" style="padding:8px">1 semaine</button></div>' + livHist(auth.currentUser.uid, n) + '</div>';
+  if (pg === 'paye') h += payeDay(uid, S.payDay || jourDe(Date.now()), false, '');
+  if (pg === 'mv') {
+    if (f && f.t === 'lmv') {
+      const max = f.type === 'prise' ? { P: k.stockP, L: k.stockL } : { P: me.P, L: me.L };
+      h += '<div class="card"><b style="font-size:18px">' + (f.type === 'prise' ? '📦 Prendre du stock' : '↩️ Remettre du stock à l’inventaire') + '</b><div class="sm" style="margin-top:6px">' + (f.type === 'prise' ? 'Dans l’inventaire : ' : 'Sur toi : ') + max.P + ' P · ' + max.L + ' L</div>' +
+        '<div class="two" style="margin-top:10px"><div><div class="sm">Petites (P)</div><input id="mP" type="number" inputmode="numeric" min="0" value="' + esc(f.P) + '"></div><div><div class="sm">Larges (L)</div><input id="mL" type="number" inputmode="numeric" min="0" value="' + esc(f.L) + '"></div></div>' +
+        '<div class="err">' + esc(S.err) + '</div><div class="two" style="margin-top:10px"><button class="ghost" id="fX">Retour</button><button class="go" id="mGo"' + (S.busy ? ' disabled' : '') + '>Confirmer</button></div></div>';
+    }
+    const box3 = (t, a, b) => '<div style="background:var(--card2);border-radius:12px;padding:8px 4px;text-align:center"><div class="sm">' + t + '</div><b style="font-size:19px">' + a + ' P · ' + b + ' L</b></div>';
+    h += '<div class="card"><div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">' + box3('🏠 Inventaire', k.stockP, k.stockL) + box3('🛵 Sur moi', me.P, me.L) + box3('✅ Vendu aujourd’hui', me.tP, me.tL) + '</div>' +
+      '<button class="ghost" id="mTake" style="margin-top:10px">📦 Prendre du stock dans l’inventaire</button><button class="ghost" id="mBack" style="margin-top:6px">↩️ Remettre du stock à l’inventaire</button></div>';
+  }
+  if (pg === 'ventes') { const mine = S.ventes.filter((x) => (x.de === uid || (x.liv && x.par === uid)) && !x.annulee).slice(-30).reverse();
+    h += '<div class="card"><div class="sm">inscrites par Boss</div>' + (mine.length ? mine.map((x) => '<div class="row"><span>' + (x.P ? '🟦 1 P' : '🟩 1 L') + (x.payeLiv ? ' <span class="sm">· paye ' + money(x.payeLiv) + '</span>' : '') + '</span><span class="sm">' + (jourDe(ms(x.le)) === jourDe(Date.now()) ? '' : jourTxt(jourDe(ms(x.le))) + ' ') + hm(ms(x.le)) + '</span></div>').join('') : '<div class="sm" style="margin-top:6px">Aucune vente.</div>') + '</div>'; }
+  if (pg === 'hist') { const n = S.hist ? S.hist.n : 1;
+    h += '<div class="card"><div class="two" style="margin:0 0 8px"><button class="' + (n === 1 ? 'go' : 'ghost') + '" data-lhn="1" style="padding:8px">Aujourd’hui</button><button class="' + (n === 7 ? 'go' : 'ghost') + '" data-lhn="7" style="padding:8px">1 semaine</button></div>' + livHist(uid, n) + '</div>'; }
   box.innerHTML = h;
+  pgBind(box); if (pg === 'paye') payeBind(auth.currentUser.uid, '');
+  const lpRep = (id, st) => { if (S.busy) return; S.busy = true; setDoc(doc(db, 'ot_lpay', id), { statut: st, repLe: serverTimestamp() }, { merge: true }).catch((e) => { S.err = errTxt(e); }).finally(() => { S.busy = false; draw(); }); };
+  box.querySelectorAll('[data-lpo]').forEach((b) => { b.onclick = () => lpRep(b.dataset.lpo, 'recu'); });
+  box.querySelectorAll('[data-lpn]').forEach((b) => { b.onclick = () => lpRep(b.dataset.lpn, 'non'); });
   box.querySelectorAll('[data-lhn]').forEach((b) => { b.onclick = () => { S.hist = { n: +b.dataset.lhn }; draw(); }; });
   if ($('fX')) $('fX').onclick = () => { S.form = null; S.err = ''; draw(); };
   if ($('mTake')) $('mTake').onclick = () => { S.form = { t: 'lmv', type: 'prise', P: '', L: '' }; S.err = ''; draw(); window.scrollTo(0, 0); };
@@ -235,9 +245,10 @@ function drawLiv(box) {
     S.busy = false; draw(); };
 
 }
-// Carte « Mes livreurs » (Fafa) / « Livreurs de Fafa » (Wayne)
+// Carte « Mes livreurs » (Boss) / « Livreurs de Boss » (Wayne)
+function livSum() { const L = S.livs.filter((x) => x.actif !== false); return { P: L.reduce((a, x) => a + livStock(x.id).P, 0), L: L.reduce((a, x) => a + livStock(x.id).L, 0) }; }
 function livsCard(canAdd) {
-  let h = '<div class="card"><b>🛵 ' + (canAdd ? 'Mes livreurs' : 'Livreurs de Fafa') + '</b>';
+  let h = '<div class="card"><b>🛵 ' + (canAdd ? 'Mes livreurs' : 'Livreurs de Boss') + '</b>';
   const L = S.livs.filter((x) => x.actif !== false);
   if (!L.length) h += '<div class="sm" style="margin-top:6px">Aucun livreur.</div>';
   L.forEach((x) => { const st = livStock(x.id), op = S.open.liv === x.id;
@@ -282,6 +293,64 @@ function donsList() {
     const st = d.statut === 'refuse' ? '<span class="red">❌ refusé</span>' : d.statut === 'attente' ? '<span class="gold">⏳ à accepter</span>' : neg ? '<span class="sm">repris par Wayne</span>' : '<span class="grn">✓ accepté' + (d.repLe ? ' ' + esc(jourDe(ms(d.repLe)) === jourDe(t) ? hm(ms(d.repLe)) : dtTxt(ms(d.repLe))) : '') + '</span>';
     h += '<div class="row" style="font-size:14px"><span><b>' + esc(jourTxt(jourDe(t))) + '</b> · ' + hm(t) + '<br><span class="sm">' + st + '</span></span><b style="white-space:nowrap">' + (neg ? '' : '+') + (d.P || 0) + ' P · ' + (neg ? '' : '+') + (d.L || 0) + ' L</b></div>'; });
   return h + '<div class="sm" style="margin-top:8px">Total accepté depuis le début : <b>' + tP + ' P · ' + tL + ' L</b></div></div>';
+}
+// v104 : menu compact (une ligne = un écran) + 💸 paye des livreurs (Boss décide la paye de chaque livraison).
+const MI = (id, ic, t, r) => '<div data-pg="' + id + '" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:13px 2px;border-bottom:1px solid var(--line);cursor:pointer;font-size:16px"><span>' + ic + ' ' + t + '</span><span class="sm" style="white-space:nowrap">' + (r || '') + ' ›</span></div>';
+const BADGE = (t) => '<span style="background:var(--gold);color:#111;border-radius:99px;padding:2px 8px;font-size:12px;font-weight:800">' + t + '</span>';
+const menu = (items) => '<div class="card" style="padding:2px 14px">' + items.join('') + '</div>';
+const backBar = (t) => '<div style="padding:4px 0 6px"><button class="link" id="pgBack" style="font-size:16px">‹ Retour</button></div><div style="font-size:22px;font-weight:800;margin:0 0 10px">' + t + '</div>';
+function pgBind(box) {
+  box.querySelectorAll('[data-pg]').forEach((b) => { b.onclick = () => { S.pg = b.dataset.pg; S.form = null; S.err = ''; if (S.pg === 'hist' && !S.hist) S.hist = { n: 2 }; draw(); window.scrollTo(0, 0); }; });
+  if ($('pgBack')) $('pgBack').onclick = () => { S.pg = ''; S.form = null; S.err = ''; S.payG = null; draw(); window.scrollTo(0, 0); };
+}
+// Paye d'un livreur jour par jour : + paye de chaque vente de son stock, − argent donné par Boss (sauf « pas reçu »). Le reste passe au lendemain.
+function payeCalc(uid) {
+  const E = [];
+  S.ventes.filter((x) => x.de === uid && !x.annulee && Number(x.payeLiv) > 0).forEach((x) => E.push({ t: ms(x.le), v: Number(x.payeLiv), lab: (x.P ? '🟦 1 P' : '🟩 1 L') + ' · ' + hm(ms(x.le)), c: 'gold' }));
+  S.lpay.filter((x) => x.liv === uid).forEach((x) => E.push({ t: ms(x.le), v: x.statut === 'non' ? 0 : -Number(x.montant), lab: '💵 Donné · ' + hm(ms(x.le)) + ' ' + (x.statut === 'recu' ? '<span class="grn">✓ reçu</span>' : x.statut === 'non' ? '<span class="red">❌ pas reçu</span>' : '<span class="gold">⏳</span>'), c: x.statut === 'non' ? 'red' : '', m: Number(x.montant) }));
+  E.sort((a, b) => a.t - b.t);
+  const days = {}; let run = 0;
+  E.forEach((e) => { const j = jourDe(e.t); if (!days[j]) days[j] = { st: run, E: [] }; days[j].E.push(e); run += e.v; e.tot = run; days[j].end = run; });
+  return { days, du: run, at: (j) => { let st = 0; Object.keys(days).map(Number).sort((a, b) => a - b).forEach((d) => { if (d < j) st = days[d].end; }); return days[j] || { st, E: [], end: st }; } };
+}
+function payeDay(uid, j, canGive, nomLiv) {
+  const c = payeCalc(uid), d = c.at(j), G3 = 'display:grid;grid-template-columns:1fr auto 64px;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line);font-size:14px';
+  const fm = (v) => (v < 0 ? '−' : '') + money(Math.abs(v));
+  let h = '<div class="two" style="margin-bottom:10px"><button class="ghost" id="pdPrev" style="padding:8px">‹</button><button class="ghost" id="pdNext" style="padding:8px"' + (j >= jourDe(Date.now()) ? ' disabled' : '') + '>›</button></div>';
+  h += '<div class="card"><b>' + esc(jourTxt(j)) + '</b><div class="sm" style="' + G3 + '"><span>Reste d’avant</span><span></span><b style="text-align:right">' + fm(d.st) + '</b></div>';
+  if (!d.E.length) h += '<div class="sm" style="padding:8px 0">Rien ce jour-là.</div>';
+  d.E.forEach((e) => { h += '<div style="' + G3 + '"><span>' + e.lab + '</span><span class="' + e.c + '">' + (e.v > 0 ? '+' + money(e.v) : e.v < 0 ? '−' + money(-e.v) : '<s>' + money(e.m) + '</s>') + '</span><b style="text-align:right">' + fm(e.tot) + '</b></div>'; });
+  h += '<div class="row" style="border:0;font-weight:900"><span>Fin de journée</span><span class="gold">' + (d.end > 0 ? (canGive ? 'tu lui dois ' : S.role === 'wayne' ? 'Boss lui doit ' : 'Boss te doit ') + money(d.end) : d.end < 0 ? (canGive ? 'il te doit ' : S.role === 'wayne' ? 'il doit à Boss ' : 'tu dois à Boss ') + money(-d.end) : '0 $') + '</span></div>';
+  if (d.end && j < jourDe(Date.now())) h += '<div class="sm">→ passé au lendemain</div>';
+  if (canGive) { const g = S.payG;
+    h += g ? '<div style="margin-top:10px"><div class="sm">Montant donné à ' + esc(nomLiv) + ' ($)</div><input id="pgM" type="number" inputmode="decimal" value="' + esc(g.m) + '"><div class="err">' + esc(S.err) + '</div><div class="two"><button class="ghost" id="pgX">Retour</button><button class="go" id="pgGo"' + (S.busy ? ' disabled' : '') + '>Confirmer</button></div><div class="sm" style="margin-top:6px">' + esc(nomLiv) + ' devra confirmer qu’il l’a reçu.</div></div>'
+      : '<button class="go" id="pgOpen" style="margin-top:10px">💵 J’ai donné de l’argent à ' + esc(nomLiv) + '</button>'; }
+  return h + '</div>';
+}
+function payeBind(uid, nomLiv) {
+  const j = S.payDay || jourDe(Date.now());
+  if ($('pdPrev')) $('pdPrev').onclick = () => { S.payDay = j - 86400000; draw(); };
+  if ($('pdNext')) $('pdNext').onclick = () => { S.payDay = Math.min(jourDe(Date.now()), j + 86400000); draw(); };
+  if ($('pgOpen')) $('pgOpen').onclick = () => { S.payG = { m: '' }; S.err = ''; draw(); };
+  if ($('pgX')) $('pgX').onclick = () => { S.payG = null; S.err = ''; draw(); };
+  if ($('pgM')) $('pgM').oninput = (e) => { S.payG.m = e.target.value; };
+  if ($('pgGo')) $('pgGo').onclick = async () => { const m = Math.round(Number(String(S.payG.m).replace(',', '.')) * 100) / 100;
+    if (!(m > 0 && m <= 5000)) { S.err = 'Écris le montant.'; return draw(); }
+    S.busy = true; draw();
+    try { await setDoc(doc(collection(db, 'ot_lpay')), { liv: uid, nom: nomLiv, montant: m, par: auth.currentUser.uid, statut: 'attente', le: serverTimestamp() }); S.payG = null; S.err = ''; if (navigator.vibrate) navigator.vibrate(60); } catch (e) { S.err = errTxt(e); }
+    S.busy = false; draw(); };
+}
+function payePage(canGive) {
+  const L = S.livs.filter((x) => x.actif !== false);
+  if (!L.length) return '<div class="card sm">Aucun livreur.</div>';
+  if (!L.find((x) => x.id === S.payLiv)) S.payLiv = L[0].id;
+  const lv = L.find((x) => x.id === S.payLiv);
+  let h = '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">' + L.map((x) => { const du = payeCalc(x.id).du; return '<button class="' + (x.id === S.payLiv ? 'go' : 'ghost') + '" data-pl="' + x.id + '" style="flex:1;min-width:30%;padding:9px 6px">🛵 ' + esc(x.nom) + ' · ' + money(du) + '</button>'; }).join('') + '</div>';
+  return h + payeDay(lv.id, S.payDay || jourDe(Date.now()), canGive, lv.nom);
+}
+function payePageBind(box) {
+  box.querySelectorAll('[data-pl]').forEach((b) => { b.onclick = () => { S.payLiv = b.dataset.pl; S.payG = null; draw(); }; });
+  const lv = S.livs.find((x) => x.id === S.payLiv); if (lv) payeBind(lv.id, lv.nom);
 }
 // ---------- écrans ----------
 function draw() {
@@ -328,11 +397,13 @@ function drawFafa(box) {
       : '<div class="card warn"><b class="gold">✏️ Wayne a reçu ' + money(x.montantDit) + ' en EMT (au lieu de ' + money(x.interac) + ')</b><button class="ghost" style="margin-top:8px;padding:10px" data-ivu="' + x.id + '">OK, vu</button></div>';
   });
   h += notifCard();
-  h += '<div class="card c"><div class="sm">📦 Mon stock</div><div class="stk"><div><div class="big">' + k.stockP + '</div><span>P</span></div><div><div class="big">' + k.stockL + '</div><span>L</span></div></div>' + donsLine() + '</div>';
-  h += donsList();
+  const pg = S.pg || '';
+  if (pg) h = head('Bonjour ' + S.nom) + backBar({ livs: '🛵 Mes livreurs', paye: '💸 Paye des livreurs', wayne: '💵 Argent pour Wayne', deps: '🧾 Dépenses', stock: '📦 Stock reçu de Wayne', ventes: '🛒 Mes ventes', hist: '📜 Historique' }[pg] || '');
+  if (!pg) {
+  h += '<div class="card c"><div class="sm">📦 Mon stock</div><div class="stk"><div><div class="big">' + k.stockP + '</div><span>P</span></div><div><div class="big">' + k.stockL + '</div><span>L</span></div></div>' + (livSum().P || livSum().L ? '<div class="sm" style="margin-top:4px">+ sur les livreurs : ' + livSum().P + ' P · ' + livSum().L + ' L</div>' : '') + '</div>';
   if (S.sale) { const sl = S.sale;
     const srcs = [{ id: '', nom: 'Moi', n: sl.t === 'P' ? k.stockP : k.stockL }].concat(S.livs.filter((x) => x.actif !== false).map((x) => ({ id: x.id, nom: x.nom, n: livStock(x.id)[sl.t] })));
-    h += '<div class="card"><b style="font-size:18px">🛒 1 ' + sl.t + ' vendue</b>' + (srcs.length > 1 ? '<div class="sm" style="margin-top:8px">📦 Sortie du stock de :</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">' + srcs.map((o) => '<button class="' + ((sl.de || '') === o.id ? 'go' : 'ghost') + '" data-sde="' + o.id + '" style="flex:1;min-width:30%;padding:9px 6px"' + (o.n < 1 ? ' disabled' : '') + '>' + (o.id ? '🛵 ' : '🏠 ') + esc(o.nom) + '<br><span style="font-size:12px;opacity:.8">' + o.n + ' ' + sl.t + '</span></button>').join('') + '</div>' : '') + '<div style="margin-top:10px"><b>Comment le client a payé ?</b></div><div class="two" style="margin-top:10px"><button class="' + (sl.mode === 'cash' ? 'go' : 'ghost') + '" data-sm="cash">💵 Cash</button><button class="' + (sl.mode === 'interac' ? 'go' : 'ghost') + '" data-sm="interac">📲 EMT</button></div>' +
+    h += '<div class="card"><b style="font-size:18px">🛒 1 ' + sl.t + ' vendue</b>' + (srcs.length > 1 ? '<div class="sm" style="margin-top:8px">📦 Sortie du stock de :</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">' + srcs.map((o) => '<button class="' + ((sl.de || '') === o.id ? 'go' : 'ghost') + '" data-sde="' + o.id + '" style="flex:1;min-width:30%;padding:9px 6px"' + (o.n < 1 ? ' disabled' : '') + '>' + (o.id ? '🛵 ' : '🏠 ') + esc(o.nom) + '<br><span style="font-size:12px;opacity:.8">' + o.n + ' ' + sl.t + '</span></button>').join('') + '</div>' : '') + (sl.de ? '<div style="background:var(--card2);border-radius:12px;padding:10px;margin-top:10px"><b>💸 Paye de ' + esc((S.livs.find((x) => x.id === sl.de) || {}).nom || 'livreur') + ' pour cette livraison</b><input id="slPay" type="number" inputmode="decimal" placeholder="0 $" value="' + esc(sl.pay || '') + '" style="margin-top:6px"><div class="sm">C’est toi qui décides. Vide = 0 $.</div></div>' : '') + '<div style="margin-top:10px"><b>Comment le client a payé ?</b></div><div class="two" style="margin-top:10px"><button class="' + (sl.mode === 'cash' ? 'go' : 'ghost') + '" data-sm="cash">💵 Cash</button><button class="' + (sl.mode === 'interac' ? 'go' : 'ghost') + '" data-sm="interac">📲 EMT</button></div>' +
       (sl.mode === 'cash' && !sl.mix ? '<button class="link" id="slMix" style="margin-top:8px">➕ EMT (une partie payée par EMT)</button>' : '') +
       (sl.mode === 'cash' && sl.mix ? '<div class="sm" style="margin-top:10px">💵 Le reste est payé cash · partie EMT :</div>' : '') +
       (sl.mode === 'interac' || sl.mix ? sl.vs.map((v, i) => '<div style="background:var(--card2);border-radius:12px;padding:10px;margin-top:8px"><div class="row" style="border:0;padding:0"><span class="sm">Virement ' + (i + 1) + ' · montant ($) · reçu par Wayne</span>' + (i ? '<button class="link red" data-slrm="' + i + '">Enlever</button>' : '') + '</div><input data-slm="' + i + '" type="text" inputmode="decimal" value="' + esc(v.m) + '"><div class="sm">N° de référence</div><input data-slr="' + i + '" value="' + esc(v.ref) + '" autocapitalize="characters"><button class="link" data-slp="' + i + '">📋 Coller</button></div>').join('') +
@@ -342,6 +413,9 @@ function drawFafa(box) {
   else { const lv = S.livs.filter((x) => x.actif !== false), aP = k.stockP + lv.reduce((a, x) => a + Math.max(0, livStock(x.id).P), 0), aL = k.stockL + lv.reduce((a, x) => a + Math.max(0, livStock(x.id).L), 0);
     h += '<div class="two"><button class="go sell" id="vP"' + (aP < 1 || S.busy ? ' disabled' : '') + '>➕ 1 P vendue</button><button class="go sell" id="vL"' + (aL < 1 || S.busy ? ' disabled' : '') + '>➕ 1 L vendue</button></div>'; }
   h += '<div class="err c">' + esc(S.err) + '</div>';
+  }
+  if (!pg) h += '<div class="card c" style="margin-top:6px">' + (k.du < 0 ? '<div class="sm">Wayne te doit</div><div class="big grn" style="font-size:34px">' + money(-k.du) + '</div>' : '<div class="sm">À remettre à Wayne</div><div class="big gold" style="font-size:34px">' + money(k.du) + '</div>') + (k.intAtt ? '<div class="sm">dont ' + money(k.intAtt) + ' d’EMT ⏳ Wayne doit confirmer</div>' : '') + '</div>';
+  if (pg === 'wayne') {
   h += k.du < 0 ? '<div class="card c" style="margin-top:6px"><div class="sm">Wayne te doit</div><div class="big grn" style="font-size:34px">' + money(-k.du) + '</div><div class="sm">ta part des ventes payées par EMT</div>'
     : '<div class="card c" style="margin-top:6px"><div class="sm">À remettre à Wayne (tout ce qui s’accumule)</div><div class="big gold" style="font-size:34px">' + money(k.du) + '</div>' + (k.intAtt ? '<div class="sm">dont ' + money(k.intAtt) + ' d’EMT enlevés · ⏳ Wayne doit confirmer</div>' : '');
   S.remises.filter((r) => Date.now() - ms(r.le) < 3 * 86400000).slice(-3).forEach((r) => {
@@ -349,6 +423,8 @@ function drawFafa(box) {
   if (S.give) h += '<div style="text-align:left;margin-top:10px"><div class="sm">Montant donné à Wayne ($)</div><input id="gM" type="number" inputmode="decimal" value="' + esc(S.give.m) + '"><div class="two"><button class="ghost" id="gX">Retour</button><button class="go" id="gGo">Donné</button></div></div>';
   else if (k.du > 0) h += '<button class="go" id="gOpen" style="margin-top:10px">💵 Donner de l’argent à Wayne</button>';
   h += '</div>';
+  }
+  if (pg === 'deps') {
   { const reste = Math.max(0, DEP_MAX - dep7()), mineD = S.deps.filter((d) => Date.now() - ms(d.le) < 7 * 86400000).slice().reverse();
     h += '<div class="card c" style="border:2px solid var(--gold)"><div class="sm">🧾 Dépenses · il te reste <b class="gold">' + money(reste) + '</b> sur ' + DEP_MAX + ' $ (7 derniers jours)</div>';
     mineD.forEach((d) => { const st = d.statut === 'attente' ? '<b class="gold">' + money(d.montant) + ' ⏳</b>' : d.statut === 'ok' ? '<b class="grn">' + money(depVal(d)) + ' ✓</b>' : '<b class="red"><s>' + money(d.montant) + '</s> ❌</b>';
@@ -361,7 +437,11 @@ function drawFafa(box) {
         '<input id="dpF" type="file" accept="image/*" capture="environment" style="display:none"><div class="err">' + esc(S.err) + '</div><div class="two"><button class="ghost" id="dpX">Retour</button><button class="go" id="dpGo"' + (S.busy ? ' disabled' : '') + '>Envoyer</button></div></div>';
     } else h += '<button class="go" id="dpOpen" style="margin-top:10px;background:var(--gold)"' + (reste <= 0 ? ' disabled' : '') + '>🧾 Dépense</button>' + (reste <= 0 ? '<div class="sm" style="margin-top:6px">Maximum de ' + DEP_MAX + ' $ atteint pour les 7 derniers jours.</div>' : '');
     h += '</div>'; }
+  }
+  if (pg === 'stock') { S.open.dons = true; h += donsList().replace('<button class="link" id="dnClose">Fermer</button>', '');
   h += '<button class="ghost" id="cnt">📦 Compter mon stock</button>';
+  }
+  if (pg === 'ventes') {
   // Ses ventes (7 derniers jours) : toucher → changer P/L ou annuler (remet au stock). Il ne peut jamais changer le stock donné.
   const mine = S.ventes.filter((x) => x.par === auth.currentUser.uid && true).slice(-40).reverse();
   if (mine.length) h += '<div class="card" style="margin-top:12px"><b>Mes ventes</b><div class="sm" style="margin-bottom:4px">Touche une vente pour la changer.</div>' + mine.map((x) => {
@@ -369,12 +449,17 @@ function drawFafa(box) {
     if (x.annulee) return '<div class="row" style="opacity:.7"><span><s>' + when + '</s></span><span><s>1 ' + t + '</s> <span class="red">annulée ' + hm(ms(x.annuleLe)) + ' · remise au stock</span></span></div>';
     if (S.open.v === x.id) return '<div style="background:var(--card2);border-radius:12px;padding:10px;margin:4px 0"><div class="row" style="border:0"><b>' + when + '</b><b>1 ' + t + '</b></div><div class="two"><button class="ghost" data-mod="chg|' + x.id + '"' + ((o === 'P' ? k.stockP : k.stockL) < 1 ? ' disabled' : '') + '>✏️ Changer en ' + o + '</button><button class="ghost red" data-mod="ann|' + x.id + '">❌ Annuler</button></div><div class="sm c" style="margin-top:6px">Annuler remet 1 ' + t + ' dans ton stock.</div></div>';
     const it = x.paie === 'interac' ? (x.mix ? ' · 💵 + 📲 ' : ' · 📲 ') + money(x.istat === 'ok' && x.montantDit != null ? x.montantDit : x.interac) + (x.istat === 'ok' ? ' ✓' : x.istat === 'non' ? ' ❌' : ' ⏳') : ' · 💵';
-    return x.liv ? '' : '<div class="row" data-op="' + x.id + '" style="cursor:pointer"><span>' + when + (x.de ? ' <span class="sm">· 🛵 ' + esc(x.deNom || 'livreur') + '</span>' : '') + '</span><span>1 ' + t + it + ' ›</span></div>';
+    return x.liv ? '' : '<div class="row" data-op="' + x.id + '" style="cursor:pointer"><span>' + when + (x.de ? ' <span class="sm">· 🛵 ' + esc(x.deNom || 'livreur') + (x.payeLiv ? ' · paye ' + money(x.payeLiv) : '') + '</span>' : '') + '</span><span>1 ' + t + it + ' ›</span></div>';
   }).join('') + '</div>';
-  h += livsCard(S.role === 'fafa');
-  h += histHtml(k);
+  }
+  if (!pg) { const pt = S.livs.filter((x) => x.actif !== false).reduce((a, x) => a + Math.max(0, payeCalc(x.id).du), 0), ls = livSum();
+    h += menu([MI('livs', '🛵', 'Mes livreurs', S.livs.filter((x) => x.actif !== false).map((x) => esc(x.nom)).join(', ') + (ls.P || ls.L ? ' · ' + ls.P + ' P ' + ls.L + ' L' : '')), MI('paye', '💸', 'Paye des livreurs', pt > 0 ? BADGE(money(pt) + ' à payer') : ''), MI('wayne', '💵', 'Donner de l’argent à Wayne'), MI('deps', '🧾', 'Dépenses', money(Math.max(0, DEP_MAX - dep7())) + ' dispo'), MI('stock', '📦', 'Stock reçu · compter'), MI('ventes', '🛒', 'Mes ventes'), MI('hist', '📜', 'Historique jour par jour')]); }
+  if (pg === 'livs') h += livsCard(true);
+  if (pg === 'paye') h += payePage(true);
+  if (pg === 'hist') h += histHtml(k);
   box.innerHTML = h;
-  histBind(box); livsBind(box);
+  histBind(box); livsBind(box); pgBind(box); if (pg === 'paye') payePageBind(box);
+  if ($('slPay')) $('slPay').oninput = (e) => { S.sale.pay = e.target.value; };
   const sell = (t) => { const own = t === 'P' ? k.stockP : k.stockL, l1 = own >= 1 ? null : S.livs.find((x) => x.actif !== false && livStock(x.id)[t] >= 1);
     S.sale = { t, mode: 'cash', vs: [{ m: '', ref: '' }], de: l1 ? l1.id : '' }; S.err = ''; draw(); };
   box.querySelectorAll('[data-sde]').forEach((b) => { b.onclick = () => { S.sale.de = b.dataset.sde; draw(); }; });
@@ -390,7 +475,8 @@ function drawFafa(box) {
   box.querySelectorAll('[data-ivu]').forEach((b) => { b.onclick = () => setDoc(doc(db, 'ot_ventes', b.dataset.ivu), { vuI: true }, { merge: true }).catch((e) => { S.err = errTxt(e); draw(); }); });
   if ($('slGo')) $('slGo').onclick = async () => {
     if (S.busy) return; const sl = S.sale, t = sl.t, d = { par: auth.currentUser.uid, nom: S.nom, P: t === 'P' ? 1 : 0, L: t === 'L' ? 1 : 0, part: t === 'P' ? S.conf.partP : S.conf.partL, le: serverTimestamp() };
-    if (sl.de) { const lv = S.livs.find((x) => x.id === sl.de); if (!lv || livStock(sl.de)[t] < 1) { S.err = 'Ce livreur n’a pas de ' + t + ' sur lui.'; return draw(); } d.de = sl.de; d.deNom = lv.nom; }
+    if (sl.de) { const lv = S.livs.find((x) => x.id === sl.de); if (!lv || livStock(sl.de)[t] < 1) { S.err = 'Ce livreur n’a pas de ' + t + ' sur lui.'; return draw(); } d.de = sl.de; d.deNom = lv.nom;
+      const py = Math.round(Number(String(sl.pay || '').replace(',', '.')) * 100) / 100; if (!(py >= 0 && py <= 1000)) { S.err = 'Paye du livreur : entre 0 et 1000 $.'; return draw(); } d.payeLiv = py || 0; }
     else if ((t === 'P' ? k.stockP : k.stockL) < 1) { S.err = 'Tu n’as pas de ' + t + ' dans ton stock.'; return draw(); }
     const ref = doc(collection(db, 'ot_ventes')), b = writeBatch(db);
     if (sl.mode === 'interac' || sl.mix) {
@@ -457,7 +543,7 @@ function drawFafa(box) {
     try { await setDoc(doc(collection(db, 'ot_remises')), { par: auth.currentUser.uid, nom: S.nom, montant: m, statut: 'recue', le: serverTimestamp() }); S.give = null; S.err = ''; } catch (e) { S.err = errTxt(e); }
     draw();
   };
-  $('cnt').onclick = () => { S.cnt = { P: Math.max(0, k.stockP), L: Math.max(0, k.stockL) }; draw(); };
+  if ($('cnt')) $('cnt').onclick = () => { S.cnt = { P: Math.max(0, k.stockP), L: Math.max(0, k.stockL) }; draw(); };
 }
 function drawCount(box, h, k) {
   h += '<div class="card"><b style="font-size:18px">Combien tu en as vraiment ?</b><div class="sm">Compte ce que tu as dans les mains.</div>' +
@@ -476,9 +562,11 @@ function drawCount(box, h, k) {
 
 function drawWayne(box) {
   const k = calc(), f = S.form;
+  if (S.pg === 'wlivs') { let w = head('Ma part') + backBar('') + livsCard(false) + '<div style="font-size:18px;font-weight:800;margin:14px 0 8px">💸 Leur paye (par Boss)</div>' + payePage(false);
+    box.innerHTML = w; bindHead(); pgBind(box); livsBind(box); payePageBind(box); return; }
   let h = '<a href="./" style="display:inline-block;color:var(--muted);font-size:14px;margin-bottom:8px">← Gotham</a>' + head('Ma part');
   if (!S.users.length) {
-    h += '<div class="card"><b>Créer le compte de Fafa</b><div class="sm" style="margin:6px 0">Nom de connexion : <b>fafa</b>. Choisis son mot de passe (6 caractères au moins) et donne-le-lui toi-même.</div><input id="uP" type="password" autocomplete="new-password" placeholder="Mot de passe de Fafa"><div class="err">' + esc(S.err) + '</div><button class="go" id="uGo">Créer</button></div>';
+    h += '<div class="card"><b>Créer le compte de Boss</b><div class="sm" style="margin:6px 0">Nom de connexion : <b>fafa</b>. Choisis son mot de passe (6 caractères au moins) et donne-le-lui toi-même.</div><input id="uP" type="password" autocomplete="new-password" placeholder="Mot de passe de Boss"><div class="err">' + esc(S.err) + '</div><button class="go" id="uGo">Créer</button></div>';
     box.innerHTML = h;
     $('uGo').onclick = async () => {
       const p = $('uP').value; if (p.length < 6) { S.err = 'Mot de passe : 6 caractères au moins.'; return draw(); }
@@ -486,7 +574,7 @@ function drawWayne(box) {
       try {
         const a2 = initializeApp(firebaseConfig, 'ot2-' + Date.now()), au2 = initializeAuth(a2, { persistence: inMemoryPersistence });
         const cr = await createUserWithEmailAndPassword(au2, 'ottawa.fafa' + DOM, p); await signOut(au2);
-        await setDoc(doc(db, 'ot_users', cr.user.uid), { nom: 'Fafa', actif: true, le: serverTimestamp() }); S.err = '';
+        await setDoc(doc(db, 'ot_users', cr.user.uid), { nom: 'Boss', actif: true, le: serverTimestamp() }); S.err = '';
       } catch (e) { S.err = errTxt(e); }
       draw();
     };
@@ -495,19 +583,19 @@ function drawWayne(box) {
   // comptes avec différence pas encore vus
   S.comptes.filter((c) => !c.vu && (c.P !== c.appP || c.L !== c.appL)).forEach((c) => {
     const d = (a, b) => (a === b ? '<b class="grn">✓</b>' : '<b class="red">' + (a - b > 0 ? '+' : '') + (a - b) + '</b>');
-    h += '<div class="card warn"><b class="gold">🔢 Compte de ' + esc(c.nom || 'Fafa') + ' · ' + jourTxt(ms(c.le)) + ' ' + hm(ms(c.le)) + '</b>' +
+    h += '<div class="card warn"><b class="gold">🔢 Compte de ' + 'Boss' + ' · ' + jourTxt(ms(c.le)) + ' ' + hm(ms(c.le)) + '</b>' +
       '<div class="row"><span>P</span><span>app ' + c.appP + ' · compté ' + c.P + '</span>' + d(c.P, c.appP) + '</div><div class="row"><span>L</span><span>app ' + c.appL + ' · compté ' + c.L + '</span>' + d(c.L, c.appL) + '</div>' +
       '<button class="ghost" data-vu="' + c.id + '" style="margin-top:8px">OK, vu</button></div>';
   });
   if (false) S.remises.forEach((r) => {
     const d = S.form && S.form.t === 'diff' && S.form.id === r.id;
-    h += '<div class="card c" style="border:2px solid var(--green)"><b style="font-size:17px">💵 ' + esc(r.nom || 'Fafa') + ' t’a donné ' + money(r.montant) + '</b><div class="sm">' + jourTxt(jourDe(ms(r.le))) + ' · ' + hm(ms(r.le)) + '</div>' +
+    h += '<div class="card c" style="border:2px solid var(--green)"><b style="font-size:17px">💵 ' + 'Boss' + ' t’a donné ' + money(r.montant) + '</b><div class="sm">' + jourTxt(jourDe(ms(r.le))) + ' · ' + hm(ms(r.le)) + '</div>' +
       (d ? '<div style="text-align:left;margin-top:8px"><div class="sm">Montant reçu ($)</div><input id="rD" type="number" inputmode="decimal" value="' + esc(S.form.m) + '"><div class="two"><button class="ghost" id="fX">Retour</button><button class="go" data-rok2="' + r.id + '">Confirmer</button></div></div>'
         : '<button class="go" style="margin-top:8px" data-rok="' + r.id + '">✅ Reçu</button><div class="two" style="margin-top:6px"><button class="ghost" data-rdf="' + r.id + '">✏️ Montant différent</button><button class="ghost" data-rno="' + r.id + '">❌ Pas reçu</button></div>') + '</div>';
   });
   S.deps.filter((d) => d.statut === 'attente').forEach((d) => {
     const ph = S.photos[d.id], fm = f && f.id === d.id ? f : null; if (ph === undefined) photoOf(d.id);
-    h += '<div class="card" style="border:2px solid var(--gold)"><b class="gold" style="font-size:17px">🧾 Dépense de ' + esc(d.nom || 'Fafa') + ' · ' + money(d.montant) + '</b><div class="sm">' + jourTxt(jourDe(ms(d.le))) + ' · ' + hm(ms(d.le)) + '</div><div class="row"><span>Raison</span><b>🎈 ' + esc(d.raison || DEP_RAISON) + '</b></div>' +
+    h += '<div class="card" style="border:2px solid var(--gold)"><b class="gold" style="font-size:17px">🧾 Dépense de ' + 'Boss' + ' · ' + money(d.montant) + '</b><div class="sm">' + jourTxt(jourDe(ms(d.le))) + ' · ' + hm(ms(d.le)) + '</div><div class="row"><span>Raison</span><b>🎈 ' + esc(d.raison || DEP_RAISON) + '</b></div>' +
       (ph ? '<img src="' + ph + '" data-big="' + d.id + '" style="width:100%;max-height:260px;object-fit:contain;border-radius:12px;background:#000;cursor:zoom-in"><div class="sm c">touche la photo pour l’agrandir</div>' : '<div class="sm c" style="padding:20px">' + (ph === '' ? 'Photo introuvable' : 'Chargement de la photo…') + '</div>');
     if (fm && fm.t === 'depDiff') h += '<div style="margin-top:8px"><div class="sm">Montant approuvé ($)</div><input id="dwM" type="text" inputmode="decimal" value="' + esc(fm.m) + '"><div class="err">' + esc(S.err) + '</div><div class="two"><button class="ghost" id="fX">Retour</button><button class="go" data-dwok2="' + d.id + '">Approuver</button></div></div>';
     else if (fm && fm.t === 'depNon') h += '<div style="margin-top:8px"><div class="sm">Pourquoi ? (facultatif)</div><input id="dwR" value="' + esc(fm.r) + '"><div class="two"><button class="ghost" id="fX">Retour</button><button class="ghost red" data-dwno2="' + d.id + '">❌ Refuser</button></div></div>';
@@ -516,25 +604,25 @@ function drawWayne(box) {
   });
   S.ventes.filter((x) => x.paie === 'interac' && x.istat === 'attente' && !x.annulee).forEach((x) => {
     const fm = f && f.id === x.id ? f : null;
-    h += '<div class="card" style="border:2px solid #f5b301"><b class="gold" style="font-size:17px">📲 EMT de la vente de Fafa · ' + money(x.interac) + '</b><div class="sm">' + jourTxt(jourDe(ms(x.le))) + ' · ' + hm(ms(x.le)) + ' · 1 ' + (x.P ? 'P' : 'L') + (x.annulee ? ' (vente annulée)' : '') + '</div>' + (x.refs && x.refs.length > 1 ? x.refs.map((v, i) => '<div class="row"><span>Virement ' + (i + 1) + ' · ' + esc(v.ref) + '</span><b>' + money(v.m) + '</b></div>').join('') : '<div class="row"><span>Référence</span><b>' + esc(x.ref || '') + '</b></div>') + '<div class="sm">Vérifie ton compte, puis :</div>';
+    h += '<div class="card" style="border:2px solid #f5b301"><b class="gold" style="font-size:17px">📲 EMT de la vente de Boss · ' + money(x.interac) + '</b><div class="sm">' + jourTxt(jourDe(ms(x.le))) + ' · ' + hm(ms(x.le)) + ' · 1 ' + (x.P ? 'P' : 'L') + (x.annulee ? ' (vente annulée)' : '') + '</div>' + (x.refs && x.refs.length > 1 ? x.refs.map((v, i) => '<div class="row"><span>Virement ' + (i + 1) + ' · ' + esc(v.ref) + '</span><b>' + money(v.m) + '</b></div>').join('') : '<div class="row"><span>Référence</span><b>' + esc(x.ref || '') + '</b></div>') + '<div class="sm">Vérifie ton compte, puis :</div>';
     if (fm && fm.t === 'intDiff') h += '<div class="sm" style="margin-top:8px">Montant vraiment reçu ($)</div><input id="iwM" type="text" inputmode="decimal" value="' + esc(fm.m) + '"><div class="err">' + esc(S.err) + '</div><div class="two"><button class="ghost" id="fX">Retour</button><button class="go" data-iok2="' + x.id + '">Confirmer</button></div>';
     else h += '<button class="go" style="margin-top:10px" data-iok="' + x.id + '">✅ Reçu</button><div class="two" style="margin-top:6px"><button class="ghost" data-idf="' + x.id + '">✏️ Montant différent</button><button class="ghost" data-ino="' + x.id + '">❌ Pas reçu</button></div>';
     h += '</div>';
   });
-  h += '<div class="card c"><div class="sm">' + (k.du < 0 ? '💚 Tu dois à Fafa (sa part des ventes payées par EMT)' : '💰 Ma part pas encore reçue') + '</div><div class="big ' + (k.du < 0 ? 'grn' : 'gold') + '">' + money(Math.abs(k.du)) + '</div><div class="sm">' + money(S.conf.partP) + ' par P · ' + money(S.conf.partL) + ' par L' + (k.depT ? ' · dépenses de Fafa enlevées : ' + money(k.depT) + (k.depAtt ? ' (dont ' + money(k.depAtt) + ' en attente)' : '') : '') + (k.intT ? ' · EMT reçus : ' + money(k.intT) + (k.intAtt ? ' (dont ' + money(k.intAtt) + ' à confirmer)' : '') : '') + '</div>';
+  h += '<div class="card c"><div class="sm">' + (k.du < 0 ? '💚 Tu dois à Boss (sa part des ventes payées par EMT)' : '💰 Ma part pas encore reçue') + '</div><div class="big ' + (k.du < 0 ? 'grn' : 'gold') + '">' + money(Math.abs(k.du)) + '</div><div class="sm">' + money(S.conf.partP) + ' par P · ' + money(S.conf.partL) + ' par L' + (k.depT ? ' · dépenses de Boss enlevées : ' + money(k.depT) + (k.depAtt ? ' (dont ' + money(k.depAtt) + ' en attente)' : '') : '') + (k.intT ? ' · EMT reçus : ' + money(k.intT) + (k.intAtt ? ' (dont ' + money(k.intAtt) + ' à confirmer)' : '') : '') + '</div>';
   if (f && f.t === 'recu') h += '<div style="text-align:left;margin-top:10px"><div class="sm">Montant reçu ($)</div><input id="fM" type="number" inputmode="decimal" value="' + esc(f.m) + '"><div class="err">' + esc(S.err) + '</div><div class="two"><button class="ghost" id="fX">Retour</button><button class="go" id="fGo">Confirmer</button></div></div>';
   else h += '<button class="go" id="bRecu" style="margin-top:10px">✅ J’ai reçu de l’argent</button>';
   h += '</div>';
-  h += '<div class="card c"><div class="sm">📦 Stock chez Fafa</div><div class="stk"><div><div class="big">' + k.stockP + '</div><span>P</span></div><div><div class="big">' + k.stockL + '</div><span>L</span></div></div>';
+  h += '<div class="card c"><div class="sm">📦 Stock chez Boss</div><div class="stk"><div><div class="big">' + k.stockP + '</div><span>P</span></div><div><div class="big">' + k.stockL + '</div><span>L</span></div></div>';
   S.dons.filter((d) => d.statut === 'attente').forEach((d) => {
     const m = S.donMsg[d.id];
-    h += '<div style="background:var(--card2);border-radius:12px;padding:10px;margin-top:10px"><div class="gold"><b>⏳ ' + esc(qTxt(d)) + ' · attend que Fafa accepte</b></div><div class="sm">envoyé ' + jourTxt(jourDe(ms(d.le))) + ' · ' + hm(ms(d.le)) + ' · pas encore dans son stock</div>' +
+    h += '<div style="background:var(--card2);border-radius:12px;padding:10px;margin-top:10px"><div class="gold"><b>⏳ ' + esc(qTxt(d)) + ' · attend que Boss accepte</b></div><div class="sm">envoyé ' + jourTxt(jourDe(ms(d.le))) + ' · ' + hm(ms(d.le)) + ' · pas encore dans son stock</div>' +
       '<button class="ghost" style="margin-top:8px;padding:10px" data-dnot="' + d.id + '">🔔 Renvoyer la notification</button>' + (m ? '<div class="sm" style="margin-top:6px">' + esc(m) + '</div>' : '') + '</div>';
   });
   S.dons.filter((d) => d.statut === 'refuse' && !d.vuW).forEach((d) => {
-    h += '<div style="background:#2a0f0f;border-radius:12px;padding:10px;margin-top:10px"><b class="red">❌ Fafa a refusé ' + esc(qTxt(d)) + '</b><div class="sm">' + (d.raison ? '« ' + esc(d.raison) + ' » · ' : '') + 'pas ajouté à son stock</div><button class="ghost" style="margin-top:8px;padding:10px" data-dvu="' + d.id + '">OK, vu</button></div>';
+    h += '<div style="background:#2a0f0f;border-radius:12px;padding:10px;margin-top:10px"><b class="red">❌ Boss a refusé ' + esc(qTxt(d)) + '</b><div class="sm">' + (d.raison ? '« ' + esc(d.raison) + ' » · ' : '') + 'pas ajouté à son stock</div><button class="ghost" style="margin-top:8px;padding:10px" data-dvu="' + d.id + '">OK, vu</button></div>';
   });
-  if (f && f.t === 'don') h += '<div style="text-align:left;margin-top:10px"><div class="sm">Stock que tu lui donnes — Fafa devra accepter (− pour reprendre)</div><div class="two"><div><div class="sm">P</div><input id="dP" type="number" inputmode="numeric" value="' + esc(f.P) + '"></div><div><div class="sm">L</div><input id="dL" type="number" inputmode="numeric" value="' + esc(f.L) + '"></div></div><div class="err">' + esc(S.err) + '</div><div class="two"><button class="ghost" id="fX">Retour</button><button class="go" id="fGo">Confirmer</button></div></div>';
+  if (f && f.t === 'don') h += '<div style="text-align:left;margin-top:10px"><div class="sm">Stock que tu lui donnes — Boss devra accepter (− pour reprendre)</div><div class="two"><div><div class="sm">P</div><input id="dP" type="number" inputmode="numeric" value="' + esc(f.P) + '"></div><div><div class="sm">L</div><input id="dL" type="number" inputmode="numeric" value="' + esc(f.L) + '"></div></div><div class="err">' + esc(S.err) + '</div><div class="two"><button class="ghost" id="fX">Retour</button><button class="go" id="fGo">Confirmer</button></div></div>';
   else {
     const dem = S.conf.compteDemande && (!S.comptes.length || ms(S.comptes[S.comptes.length - 1].le) < ms(S.conf.compteDemande));
     h += '<div class="two" style="margin-top:10px"><button class="ghost" id="bDon">📦 Donner du stock</button><button class="ghost" id="bDem"' + (dem ? ' disabled' : '') + '>' + (dem ? '⏳ Compte demandé' : '🔢 Demander un compte') + '</button></div>';
@@ -544,7 +632,7 @@ function drawWayne(box) {
   const ev = {}; const add = (t, o) => { const j = jourDe(t); (ev[j] = ev[j] || { P: 0, L: 0, part: 0, recu: [], dons: [], mods: [], deps: [] }); Object.keys(o).forEach((x) => { if (Array.isArray(ev[j][x])) ev[j][x].push(o[x]); else ev[j][x] += o[x]; }); };
   S.ventes.forEach((v) => { if (!v.annulee) add(ms(v.le), { P: v.P || 0, L: v.L || 0, part: v.part || 0 }); (v.modifs || []).forEach((m) => add(m.le, { mods: Object.assign({ v }, m) })); });
   S.recus.forEach((r) => add(ms(r.le), { recu: r }));
-  S.remises.filter((r) => r.statut === 'recue').forEach((r) => add(ms(r.le), { recu: { le: r.le, montant: r.montantDit != null ? r.montantDit : r.montant, fafa: r.nom || 'Fafa' } }));
+  S.remises.filter((r) => r.statut === 'recue').forEach((r) => add(ms(r.le), { recu: { le: r.le, montant: r.montantDit != null ? r.montantDit : r.montant, fafa: r.nom || 'Boss' } }));
   S.dons.forEach((d) => add(ms(d.le), { dons: d }));
   S.deps.forEach((d) => add(ms(d.le), { deps: d }));
   const js = Object.keys(ev).map(Number).sort((a, b) => b - a).slice(0, 21);
@@ -553,15 +641,15 @@ function drawWayne(box) {
     e.deps.forEach((x) => { const st = x.statut === 'attente' ? ' ⏳' : x.statut === 'ok' ? ' ✓' : ' ❌ refusée'; r += '<div class="row"><span>' + jourTxt(j) + ' · 🧾 dépense ' + hm(ms(x.le)) + '</span><b class="' + (x.statut === 'refuse' ? 'red' : 'gold') + '">' + (x.statut === 'refuse' ? '<s>−' + money(x.montant) + '</s>' : '−' + money(depVal(x))) + st + '</b></div>'; });
     e.recu.forEach((x) => { r += '<div class="row"><span>' + jourTxt(j) + ' · ' + (x.fafa ? esc(x.fafa) + ' t’a donné' : 'reçu') + ' ' + hm(ms(x.le)) + '</span><b class="grn">−' + money(x.montant) + ' ✓</b></div>'; });
     e.mods.sort((a, b) => a.le - b.le);
-    if (e.mods.length) r += '<div style="padding:8px 0;border-top:1px solid var(--line)"><div class="sm"><b style="color:var(--text)">✏️ Modifications de ' + esc(S.users[0] ? S.users[0].nom : 'Fafa') + '</b></div>' + e.mods.map((m) => '<div class="sm" style="padding:3px 0">' + hm(m.le) + ' · vente ' + (m.v.liv ? 'de 🛵 ' + esc(m.v.nom || 'livreur') + ' ' : '') + 'de ' + hm(ms(m.v.le)) + (m.type === 'annule' ? ' <b class="red">annulée</b> (1 ' + m.de + ' remise au stock)' : ' changée <b>' + m.de + ' → ' + m.a + '</b>') + '</div>').join('') + '</div>';
+    if (e.mods.length) r += '<div style="padding:8px 0;border-top:1px solid var(--line)"><div class="sm"><b style="color:var(--text)">✏️ Modifications de ' + 'Boss' + '</b></div>' + e.mods.map((m) => '<div class="sm" style="padding:3px 0">' + hm(m.le) + ' · vente ' + (m.v.liv ? 'de 🛵 ' + esc(m.v.nom || 'livreur') + ' ' : '') + 'de ' + hm(ms(m.v.le)) + (m.type === 'annule' ? ' <b class="red">annulée</b> (1 ' + m.de + ' remise au stock)' : ' changée <b>' + m.de + ' → ' + m.a + '</b>') + '</div>').join('') + '</div>';
     e.dons.forEach((x) => { const st = x.statut === 'attente' ? ' ⏳' : x.statut === 'ok' ? ' ✓ accepté' : x.statut === 'refuse' ? ' ❌ refusé' : ''; r += '<div class="row sm"><span>' + jourTxt(j) + ' · 📦 stock ' + hm(ms(x.le)) + '</span><span' + (x.statut === 'refuse' ? ' style="text-decoration:line-through"' : '') + '>' + [x.P ? (x.P > 0 ? '+' : '') + x.P + ' P' : '', x.L ? (x.L > 0 ? '+' : '') + x.L + ' L' : ''].filter(Boolean).join(' ') + '</span><span>' + st + '</span></div>'; });
     return r; }).join('') || '<div class="sm" style="margin-top:6px">Rien encore.</div>') + '</div>';
   h += '<div class="c"><button class="link" id="bConf">⚙️ Changer ma part (P ' + money(S.conf.partP) + ' · L ' + money(S.conf.partL) + ')</button></div>';
   if (f && f.t === 'conf') h += '<div class="card"><div class="two"><div><div class="sm">Ma part par P</div><input id="cP" type="number" inputmode="decimal" value="' + esc(f.P) + '"></div><div><div class="sm">Ma part par L</div><input id="cL" type="number" inputmode="decimal" value="' + esc(f.L) + '"></div></div><div class="sm">Les ventes déjà faites gardent leur montant.</div><div class="err">' + esc(S.err) + '</div><div class="two"><button class="ghost" id="fX">Retour</button><button class="go" id="fGo">Enregistrer</button></div></div>';
-  h += livsCard(S.role === 'fafa');
+  h += '<div class="c" style="margin-top:14px"><button class="link sm" data-pg="wlivs" style="opacity:.7">🛵 Livreurs de Boss ›</button></div>';
   h += histHtml(k);
   box.innerHTML = h;
-  histBind(box); livsBind(box);
+  histBind(box); livsBind(box); pgBind(box);
   const run = async (fn) => { if (S.busy) return; S.busy = true; try { await fn(); S.form = null; S.err = ''; } catch (e) { S.err = errTxt(e); } S.busy = false; draw(); };
   const rep = (id, o) => run(() => setDoc(doc(db, 'ot_remises', id), Object.assign({ repLe: serverTimestamp() }, o), { merge: true }));
   box.querySelectorAll('[data-rok]').forEach((b) => { b.onclick = () => rep(b.dataset.rok, { statut: 'recue' }); });
@@ -585,7 +673,7 @@ function drawWayne(box) {
   box.querySelectorAll('[data-dwok2]').forEach((b) => { b.onclick = () => { const m = Math.round(Number(String(S.form.m).replace(',', '.')) * 100) / 100; if (!(m >= 0 && m <= 150)) { S.err = 'Montant invalide.'; return draw(); } depRep(b.dataset.dwok2, { statut: 'ok', montantDit: m }); }; });
   box.querySelectorAll('[data-dwno2]').forEach((b) => { b.onclick = () => { const o = { statut: 'refuse' }, r = String(S.form.r || '').trim().slice(0, 200); if (r) o.raisonRefus = r; depRep(b.dataset.dwno2, o); }; });
   box.querySelectorAll('[data-dvu]').forEach((b) => { b.onclick = () => run(() => setDoc(doc(db, 'ot_dons', b.dataset.dvu), { vuW: true }, { merge: true })); });
-  box.querySelectorAll('[data-dnot]').forEach((b) => { b.onclick = async () => { b.disabled = true; const id = b.dataset.dnot, n = await notifyDon(id); S.donMsg[id] = n > 0 ? '✅ Notification envoyée ' + hm(Date.now()) : n === 0 ? 'Fafa n’a pas encore activé les notifications sur son téléphone. Il verra la demande en ouvrant l’app.' : 'Erreur d’envoi. Réessaie.'; draw(); }; });
+  box.querySelectorAll('[data-dnot]').forEach((b) => { b.onclick = async () => { b.disabled = true; const id = b.dataset.dnot, n = await notifyDon(id); S.donMsg[id] = n > 0 ? '✅ Notification envoyée ' + hm(Date.now()) : n === 0 ? 'Boss n’a pas encore activé les notifications sur son téléphone. Il verra la demande en ouvrant l’app.' : 'Erreur d’envoi. Réessaie.'; draw(); }; });
   box.querySelectorAll('[data-vu]').forEach((b) => { b.onclick = () => run(() => setDoc(doc(db, 'ot_comptes', b.dataset.vu), { vu: true }, { merge: true })); });
   if ($('bRecu')) $('bRecu').onclick = () => { S.form = { t: 'recu', m: String(Math.max(0, Math.round(k.du * 100) / 100)) }; S.err = ''; draw(); };
   if ($('bDon')) $('bDon').onclick = () => { S.form = { t: 'don', P: '', L: '' }; S.err = ''; draw(); };
@@ -594,7 +682,7 @@ function drawWayne(box) {
   if ($('fX')) $('fX').onclick = () => { S.form = null; S.err = ''; draw(); };
   if ($('fGo')) $('fGo').onclick = () => {
     if (f.t === 'recu') { const m = Math.round(Number($('fM').value) * 100) / 100; if (!(m > 0 && m <= 100000)) { S.err = 'Montant invalide.'; return draw(); } return run(() => setDoc(doc(collection(db, 'ot_recus')), { montant: m, le: serverTimestamp() })); }
-    if (f.t === 'don') { const P = Math.round(Number($('dP').value) || 0), L = Math.round(Number($('dL').value) || 0); if (!P && !L) { S.err = 'Écris au moins un nombre.'; return draw(); } if (Math.abs(P) > 500 || Math.abs(L) > 500) { S.err = 'Trop grand.'; return draw(); } const ref = doc(collection(db, 'ot_dons')), att = P >= 0 && L >= 0; return run(async () => { await setDoc(ref, att ? { P, L, statut: 'attente', le: serverTimestamp() } : { P, L, le: serverTimestamp() }); if (att) { const n = await notifyDon(ref.id); S.donMsg[ref.id] = n > 0 ? '✅ Notification envoyée ' + hm(Date.now()) : n === 0 ? 'Fafa n’a pas encore activé les notifications sur son téléphone. Il verra la demande en ouvrant l’app.' : 'Notification pas envoyée (erreur).'; } }); }
+    if (f.t === 'don') { const P = Math.round(Number($('dP').value) || 0), L = Math.round(Number($('dL').value) || 0); if (!P && !L) { S.err = 'Écris au moins un nombre.'; return draw(); } if (Math.abs(P) > 500 || Math.abs(L) > 500) { S.err = 'Trop grand.'; return draw(); } const ref = doc(collection(db, 'ot_dons')), att = P >= 0 && L >= 0; return run(async () => { await setDoc(ref, att ? { P, L, statut: 'attente', le: serverTimestamp() } : { P, L, le: serverTimestamp() }); if (att) { const n = await notifyDon(ref.id); S.donMsg[ref.id] = n > 0 ? '✅ Notification envoyée ' + hm(Date.now()) : n === 0 ? 'Boss n’a pas encore activé les notifications sur son téléphone. Il verra la demande en ouvrant l’app.' : 'Notification pas envoyée (erreur).'; } }); }
     if (f.t === 'conf') { const P = Number($('cP').value), L = Number($('cL').value); if (!(P >= 0 && L >= 0 && P <= 10000 && L <= 10000)) { S.err = 'Montants invalides.'; return draw(); } return run(() => setDoc(doc(db, 'ot_conf', 'app'), { partP: P, partL: L }, { merge: true })); }
   };
   ['fM', 'dP', 'dL', 'cP', 'cL'].forEach((id) => { if ($(id)) $(id).oninput = (e) => { const key = { fM: 'm', dP: 'P', dL: 'L', cP: 'P', cL: 'L' }[id]; S.form[key] = e.target.value; }; });
@@ -607,20 +695,21 @@ function listen(name, key, sortKey) {
 function start() {
   stops.push(onSnapshot(doc(db, 'ot_conf', 'app'), (s) => { if (s.exists()) S.conf = Object.assign({ partP: 35, partL: 115 }, s.data()); draw(); }, () => {}));
   listen('ot_ventes', 'ventes'); listen('ot_dons', 'dons'); listen('ot_lmv', 'lmv');
-  if (S.role === 'liv') return;
+  if (S.role === 'liv') { stops.push(onSnapshot(query(collection(db, 'ot_lpay'), where('liv', '==', auth.currentUser.uid)), (qs) => { const a = []; qs.forEach((d) => a.push(Object.assign({ id: d.id }, d.data()))); a.sort((x, y) => ms(x.le) - ms(y.le)); S.lpay = a; draw(); }, () => {})); return; }
+  listen('ot_lpay', 'lpay');
   listen('ot_recus', 'recus'); listen('ot_remises', 'remises'); listen('ot_comptes', 'comptes'); listen('ot_depenses', 'deps'); listen('ot_livs', 'livs');
   if (S.role === 'wayne') listen('ot_users', 'users');
 }
 
 onAuthStateChanged(auth, async (u) => {
-  stopAll(); Object.assign(S, { lmv: [], livs: [], ventes: [], dons: [], recus: [], remises: [], comptes: [], deps: [], dep: null, photos: {}, give: null, users: [], cnt: null, form: null, err: '' });
+  stopAll(); Object.assign(S, { pg: '', lpay: [], payLiv: '', payDay: 0, payG: null, lmv: [], livs: [], ventes: [], dons: [], recus: [], remises: [], comptes: [], deps: [], dep: null, photos: {}, give: null, users: [], cnt: null, form: null, err: '' });
   if (!u) { S.role = 'login'; return draw(); }
   S.why = '';
   try {
-    // Fafa : son document ot_users (3 essais : la connexion peut être lente au premier lancement de l'app).
+    // Boss : son document ot_users (3 essais : la connexion peut être lente au premier lancement de l'app).
     let ot = null;
     for (let i = 0; i < 3 && !ot; i++) { ot = await getDoc(doc(db, 'ot_users', u.uid)).catch((e) => { S.why = (e && e.code) || 'erreur'; return null; }); if (!ot) await new Promise((r) => setTimeout(r, 1500)); }
-    if (ot && ot.exists() && ot.data().actif === true) { S.role = 'fafa'; S.nom = ot.data().nom || 'Fafa'; S.why = ''; }
+    if (ot && ot.exists() && ot.data().actif === true) { S.role = 'fafa'; S.nom = 'Boss'; S.why = ''; }
     else if (await getDoc(doc(db, 'ot_livs', u.uid)).then((d) => d.exists() && d.data().actif === true && (S.nom = d.data().nom || 'Livreur')).catch(() => false)) { S.role = 'liv'; S.why = ''; }
     else { const us = await getDoc(doc(db, 'users', u.uid)).catch(() => null); S.role = us && us.exists() && us.data().role === 'proprio' && us.data().actif === true ? 'wayne' : 'aucun'; if (ot && !S.why) S.why = ot.exists() ? 'compte désactivé' : 'pas dans Ottawa'; }
   } catch (e) { S.role = 'aucun'; S.why = (e && e.code) || 'erreur'; }
