@@ -305,7 +305,9 @@ function pgBind(box) {
 }
 // Paye d'un livreur jour par jour : + paye de chaque vente de son stock, − argent donné par Boss (sauf « pas reçu »). Le reste passe au lendemain.
 function payeCalc(uid) {
-  const E = [];
+  const E = [], lv = S.livs.find((x) => x.id === uid) || (S.livMe && S.livMe.id === uid ? S.livMe : null);
+  // v105 : solde de départ (ex. dette d'anciennes commandes), écrit une fois par Wayne.
+  if (lv && Number(lv.soldeDepart)) E.push({ t: ms(lv.soldeLe) || 0, v: Number(lv.soldeDepart), lab: '📒 ' + esc(lv.soldeNote || 'Solde de départ'), c: Number(lv.soldeDepart) < 0 ? 'red' : 'gold' });
   S.ventes.filter((x) => x.de === uid && !x.annulee && Number(x.payeLiv) > 0).forEach((x) => E.push({ t: ms(x.le), v: Number(x.payeLiv), lab: (x.P ? '🟦 1 P' : '🟩 1 L') + ' · ' + hm(ms(x.le)), c: 'gold' }));
   S.lpay.filter((x) => x.liv === uid).forEach((x) => E.push({ t: ms(x.le), v: x.statut === 'non' ? 0 : -Number(x.montant), lab: '💵 Donné · ' + hm(ms(x.le)) + ' ' + (x.statut === 'recu' ? '<span class="grn">✓ reçu</span>' : x.statut === 'non' ? '<span class="red">❌ pas reçu</span>' : '<span class="gold">⏳</span>'), c: x.statut === 'non' ? 'red' : '', m: Number(x.montant) }));
   E.sort((a, b) => a.t - b.t);
@@ -702,7 +704,7 @@ function start() {
 }
 
 onAuthStateChanged(auth, async (u) => {
-  stopAll(); Object.assign(S, { pg: '', lpay: [], payLiv: '', payDay: 0, payG: null, lmv: [], livs: [], ventes: [], dons: [], recus: [], remises: [], comptes: [], deps: [], dep: null, photos: {}, give: null, users: [], cnt: null, form: null, err: '' });
+  stopAll(); Object.assign(S, { livMe: null, pg: '', lpay: [], payLiv: '', payDay: 0, payG: null, lmv: [], livs: [], ventes: [], dons: [], recus: [], remises: [], comptes: [], deps: [], dep: null, photos: {}, give: null, users: [], cnt: null, form: null, err: '' });
   if (!u) { S.role = 'login'; return draw(); }
   S.why = '';
   try {
@@ -710,7 +712,7 @@ onAuthStateChanged(auth, async (u) => {
     let ot = null;
     for (let i = 0; i < 3 && !ot; i++) { ot = await getDoc(doc(db, 'ot_users', u.uid)).catch((e) => { S.why = (e && e.code) || 'erreur'; return null; }); if (!ot) await new Promise((r) => setTimeout(r, 1500)); }
     if (ot && ot.exists() && ot.data().actif === true) { S.role = 'fafa'; S.nom = 'Boss'; S.why = ''; }
-    else if (await getDoc(doc(db, 'ot_livs', u.uid)).then((d) => d.exists() && d.data().actif === true && (S.nom = d.data().nom || 'Livreur')).catch(() => false)) { S.role = 'liv'; S.why = ''; }
+    else if (await getDoc(doc(db, 'ot_livs', u.uid)).then((d) => d.exists() && d.data().actif === true && (S.livMe = Object.assign({ id: d.id }, d.data())) && (S.nom = d.data().nom || 'Livreur')).catch(() => false)) { S.role = 'liv'; S.why = ''; }
     else { const us = await getDoc(doc(db, 'users', u.uid)).catch(() => null); S.role = us && us.exists() && us.data().role === 'proprio' && us.data().actif === true ? 'wayne' : 'aucun'; if (ot && !S.why) S.why = ot.exists() ? 'compte désactivé' : 'pas dans Ottawa'; }
   } catch (e) { S.role = 'aucun'; S.why = (e && e.code) || 'erreur'; }
   if (S.role !== 'aucun') start();
