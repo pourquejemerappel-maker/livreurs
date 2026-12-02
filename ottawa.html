@@ -266,6 +266,24 @@ function livsBind(box) {
     catch (e) { S.err = errTxt(e); S.form.n = nom; }
     draw(); };
 }
+// v101 : 📦 Stock reçu de Wayne (date + heure de chaque envoi, depuis le début).
+const dtTxt = (t) => jourTxt(jourDe(t)) + ' · ' + hm(t);
+function donsLine() {
+  const d = S.dons.filter((x) => (Number(x.P) || 0) + (Number(x.L) || 0) !== 0).slice(-1)[0];
+  if (!d) return '';
+  const sg = (v) => (v > 0 ? '+' : '') + v;
+  return '<button class="link" id="dnOpen" style="margin-top:8px;font-size:13px">📦 Dernier stock de Wayne : ' + esc(dtTxt(ms(d.le))) + ' · ' + sg(d.P || 0) + ' P ' + sg(d.L || 0) + ' L › ' + (S.open.dons ? 'fermer' : 'tout voir') + '</button>';
+}
+function donsList() {
+  if (!S.open.dons) return '';
+  const L = S.dons.filter((x) => (Number(x.P) || 0) + (Number(x.L) || 0) !== 0).slice().reverse();
+  const tP = L.filter(donOk).reduce((a, x) => a + (Number(x.P) || 0), 0), tL = L.filter(donOk).reduce((a, x) => a + (Number(x.L) || 0), 0);
+  let h = '<div class="card"><div class="row" style="border:0"><b>📦 Stock reçu de Wayne</b><button class="link" id="dnClose">Fermer</button></div>';
+  L.forEach((d) => { const t = ms(d.le), neg = (d.P || 0) < 0 || (d.L || 0) < 0;
+    const st = d.statut === 'refuse' ? '<span class="red">❌ refusé</span>' : d.statut === 'attente' ? '<span class="gold">⏳ à accepter</span>' : neg ? '<span class="sm">repris par Wayne</span>' : '<span class="grn">✓ accepté' + (d.repLe ? ' ' + esc(jourDe(ms(d.repLe)) === jourDe(t) ? hm(ms(d.repLe)) : dtTxt(ms(d.repLe))) : '') + '</span>';
+    h += '<div class="row" style="font-size:14px"><span><b>' + esc(jourTxt(jourDe(t))) + '</b> · ' + hm(t) + '<br><span class="sm">' + st + '</span></span><b style="white-space:nowrap">' + (neg ? '' : '+') + (d.P || 0) + ' P · ' + (neg ? '' : '+') + (d.L || 0) + ' L</b></div>'; });
+  return h + '<div class="sm" style="margin-top:8px">Total accepté depuis le début : <b>' + tP + ' P · ' + tL + ' L</b></div></div>';
+}
 // ---------- écrans ----------
 function draw() {
   const box = $('app');
@@ -311,7 +329,8 @@ function drawFafa(box) {
       : '<div class="card warn"><b class="gold">✏️ Wayne a reçu ' + money(x.montantDit) + ' en EMT (au lieu de ' + money(x.interac) + ')</b><button class="ghost" style="margin-top:8px;padding:10px" data-ivu="' + x.id + '">OK, vu</button></div>';
   });
   h += notifCard();
-  h += '<div class="card c"><div class="sm">📦 Mon stock</div><div class="stk"><div><div class="big">' + k.stockP + '</div><span>P</span></div><div><div class="big">' + k.stockL + '</div><span>L</span></div></div></div>';
+  h += '<div class="card c"><div class="sm">📦 Mon stock</div><div class="stk"><div><div class="big">' + k.stockP + '</div><span>P</span></div><div><div class="big">' + k.stockL + '</div><span>L</span></div></div>' + donsLine() + '</div>';
+  h += donsList();
   if (S.sale) { const sl = S.sale;
     h += '<div class="card"><b style="font-size:18px">🛒 1 ' + sl.t + ' vendue · comment le client a payé ?</b><div class="two" style="margin-top:10px"><button class="' + (sl.mode === 'cash' ? 'go' : 'ghost') + '" data-sm="cash">💵 Cash</button><button class="' + (sl.mode === 'interac' ? 'go' : 'ghost') + '" data-sm="interac">📲 EMT</button></div>' +
       (sl.mode === 'cash' && !sl.mix ? '<button class="link" id="slMix" style="margin-top:8px">➕ EMT (une partie payée par EMT)</button>' : '') +
@@ -387,6 +406,8 @@ function drawFafa(box) {
     S.busy = false; draw();
   };
   const repDon = async (id, o) => { if (S.busy) return; S.busy = true; try { await setDoc(doc(db, 'ot_dons', id), Object.assign({ repLe: serverTimestamp() }, o), { merge: true }); S.refus = null; S.err = ''; if (navigator.vibrate) navigator.vibrate(60); } catch (e) { S.err = errTxt(e); } S.busy = false; draw(); };
+  if ($('dnOpen')) $('dnOpen').onclick = () => { S.open.dons = !S.open.dons; draw(); };
+  if ($('dnClose')) $('dnClose').onclick = () => { S.open.dons = false; draw(); };
   box.querySelectorAll('[data-dok]').forEach((b) => { b.onclick = () => repDon(b.dataset.dok, { statut: 'ok' }); });
   box.querySelectorAll('[data-dno]').forEach((b) => { b.onclick = () => { S.refus = { id: b.dataset.dno, r: '' }; draw(); }; });
   if ($('rfR')) $('rfR').oninput = (e) => { S.refus.r = e.target.value; };
