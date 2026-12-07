@@ -718,15 +718,29 @@ function drawWayne(box) {
   ['fM', 'dP', 'dL', 'cP', 'cL'].forEach((id) => { if ($(id)) $(id).oninput = (e) => { const key = { fM: 'm', dP: 'P', dL: 'L', cP: 'P', cL: 'L' }[id]; S.form[key] = e.target.value; }; });
 }
 
+// v108 : mise à jour en direct plus fluide (comme Gotham) — attend la fin de la saisie, garde la position de l'écran,
+//        et relance la connexion au retour dans l'app.
+let livePend = false, liveT = 0, hidLe = 0;
+const typing = () => { const e = document.activeElement; return !!e && /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName) && e.type !== 'button' && e.type !== 'file'; };
+function liveDraw() {
+  if (typing()) { livePend = true; return; }
+  clearTimeout(liveT); liveT = setTimeout(() => { if (typing()) { livePend = true; return; } livePend = false; const y = window.scrollY; draw(); if (y) window.scrollTo(0, y); }, 60);
+}
+document.addEventListener('focusout', () => setTimeout(() => { if (livePend && !typing()) liveDraw(); }, 250));
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { hidLe = Date.now(); return; }
+  if (hidLe && Date.now() - hidLe > 20000 && stops.length && S.role && S.role !== 'login' && S.role !== 'aucun') { stopAll(); start(); }
+  hidLe = 0; liveDraw();
+});
 // ---------- données ----------
 function listen(name, key, sortKey) {
-  stops.push(onSnapshot(collection(db, name), (qs) => { const a = []; qs.forEach((d) => a.push(Object.assign({ id: d.id }, d.data()))); a.sort((x, y) => ms(x[sortKey || 'le']) - ms(y[sortKey || 'le'])); S[key] = a; draw(); }, (e) => { S.err = errTxt(e); draw(); }));
+  stops.push(onSnapshot(collection(db, name), (qs) => { const a = []; qs.forEach((d) => a.push(Object.assign({ id: d.id }, d.data()))); a.sort((x, y) => ms(x[sortKey || 'le']) - ms(y[sortKey || 'le'])); S[key] = a; liveDraw(); }, (e) => { S.err = errTxt(e); liveDraw(); }));
 }
 function start() {
-  stops.push(onSnapshot(doc(db, 'ot_conf', 'app'), (s) => { if (s.exists()) S.conf = Object.assign({ partP: 35, partL: 115 }, s.data()); draw(); }, () => {}));
+  stops.push(onSnapshot(doc(db, 'ot_conf', 'app'), (s) => { if (s.exists()) S.conf = Object.assign({ partP: 35, partL: 115 }, s.data()); liveDraw(); }, () => {}));
   listen('ot_ventes', 'ventes'); listen('ot_dons', 'dons'); listen('ot_lmv', 'lmv');
-  if (S.role === 'liv') { stops.push(onSnapshot(query(collection(db, 'ot_depenses'), where('par', '==', auth.currentUser.uid)), (qs) => { const a = []; qs.forEach((d) => a.push(Object.assign({ id: d.id }, d.data()))); a.sort((x, y) => ms(x.le) - ms(y.le)); S.deps = a; draw(); }, () => {}));
-    stops.push(onSnapshot(query(collection(db, 'ot_lpay'), where('liv', '==', auth.currentUser.uid)), (qs) => { const a = []; qs.forEach((d) => a.push(Object.assign({ id: d.id }, d.data()))); a.sort((x, y) => ms(x.le) - ms(y.le)); S.lpay = a; draw(); }, () => {})); return; }
+  if (S.role === 'liv') { stops.push(onSnapshot(query(collection(db, 'ot_depenses'), where('par', '==', auth.currentUser.uid)), (qs) => { const a = []; qs.forEach((d) => a.push(Object.assign({ id: d.id }, d.data()))); a.sort((x, y) => ms(x.le) - ms(y.le)); S.deps = a; liveDraw(); }, () => {}));
+    stops.push(onSnapshot(query(collection(db, 'ot_lpay'), where('liv', '==', auth.currentUser.uid)), (qs) => { const a = []; qs.forEach((d) => a.push(Object.assign({ id: d.id }, d.data()))); a.sort((x, y) => ms(x.le) - ms(y.le)); S.lpay = a; liveDraw(); }, () => {})); return; }
   listen('ot_lpay', 'lpay');
   listen('ot_recus', 'recus'); listen('ot_remises', 'remises'); listen('ot_comptes', 'comptes'); listen('ot_depenses', 'deps'); listen('ot_livs', 'livs');
   if (S.role === 'wayne') listen('ot_users', 'users');
