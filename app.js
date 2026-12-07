@@ -2345,7 +2345,10 @@ function drawDettes() {
 // v97 : ☰ › 📒 Dettes (Wayne + MOUSSE) — une seule page : à payer (plus récentes en haut, « + N autres »), payées en bas (3 semaines).
 // Payer : cash (qui a le cash : Wayne / MOUSSE / le livreur) ou EMT (n° de réf.). Wayne → payée tout de suite ; MOUSSE → ⏳ attend Wayne.
 // =====================================================================
-const dtv = { open: false, id: null, n: 8, np: 6, f: null, err: '', busy: false };
+const dtv = { open: false, id: null, n: 8, np: 6, f: null, err: '', busy: false, cmd: {} };
+// v98 : la commande liée (pas toujours dans les commandes actives) — pour le n° de réf. EMT des vieilles dettes réglées toutes seules.
+function dtvCmd(id) { if (!id) return null; if (cmds[id]) return cmds[id]; if (dtv.cmd[id] === undefined) { dtv.cmd[id] = null; getDoc(doc(db, 'commandes', id)).then((s) => { dtv.cmd[id] = s.exists() ? s.data() : false; if (dtv.open) dtvDraw(); }).catch(() => { dtv.cmd[id] = false; }); } return dtv.cmd[id] || null; }
+const dtvRef = (x) => x.regleRef || ((dtvCmd(x.cmd) || {}).emtRef) || '';
 const DT_KEEP = 21 * 86400000;
 function openDettes() { dtv.open = true; dtv.id = null; dtv.f = null; dtv.err = ''; dtv.n = 8; dtv.np = 6; dtvDraw(); }
 function dtvClose() { dtv.open = false; const o = $('dtvOv'); if (o) o.remove(); }
@@ -2362,12 +2365,12 @@ function dtvDraw() {
   const x = dtv.id ? dt.all.find((y) => y.id === dtv.id) || dt.paid.find((y) => y.id === dtv.id) : null;
   if (x) {
     const row = (k, v) => '<div style="display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)"><span class="small">' + k + '</span><b style="text-align:right">' + v + '</b></div>';
-    const c = x.cmd ? cmds[x.cmd] : null, jours = Math.floor((Date.now() - tsMs(x.creeLe)) / 86400000);
+    const c = dtvCmd(x.cmd), jours = Math.floor((Date.now() - tsMs(x.creeLe)) / 86400000);
     h = head('📒 Dette') + '<div style="padding:10px 14px 40px"><div class="card"><b style="font-size:20px">' + esc(x.client || 'Client') + ' · ' + money(x.montant || 0) + '</b>' +
       row('Livreur', '🛵 ' + esc(x.livreurNom || nomDe(x.livreur) || '—')) + row('Créée le', esc(dtvWhen(x.creeLe))) + row('Créée par', esc(x.creeParNom || nomDe(x.creePar) || '—')) + row('Raison', esc(dtvRaison(x))) +
-      (c ? row('Commande', (c.L ? c.L + ' L ' : '') + (c.XL ? c.XL + ' XL ' : '') + '· ' + money(totNow(c))) : '') + row('Responsable', esc(respNom(x))) + (x.statut === 'reglee' || x.statut === 'payee_att' ? '' : row('Depuis', jours + ' jour' + (jours > 1 ? 's' : '')));
+      (c ? row('Commande', (c.L ? c.L + ' L ' : '') + (c.XL ? c.XL + ' XL ' : '') + (isFinite(totNow(c)) ? '· ' + money(totNow(c)) : '')) : '') + row('Responsable', esc(respNom(x))) + (x.statut === 'reglee' || x.statut === 'payee_att' ? '' : row('Depuis', jours + ' jour' + (jours > 1 ? 's' : '')));
     if (x.statut === 'reglee' || x.statut === 'payee_att') {
-      h += row('Payée', (x.regleMode === 'cash' ? '💵 cash · chez ' + esc(dtvHold(detteHolder(x))) : '📲 EMT' + (x.regleRef ? ' · réf. ' + esc(x.regleRef) : '')) ) + row('Le', esc(dtvWhen(x.regleLe))) + row('Par', esc(x.regleParNom || '')) +
+      h += row('Payée', (x.regleMode === 'cash' ? '💵 cash · chez ' + esc(dtvHold(detteHolder(x))) : '📲 EMT' + (dtvRef(x) ? ' · réf. ' + esc(dtvRef(x)) : ' · réf. pas notée')) ) + (x.regleAuto ? row('Comment', 'réglée toute seule quand l’EMT a été confirmé') : '') + row('Le', esc(dtvWhen(x.regleLe))) + row('Par', esc(x.regleParNom || (x.regleAuto ? 'automatique' : '—'))) +
         (x.statut === 'reglee' ? row('Statut', '<span style="color:var(--cash)">✓ approuvée</span>') : row('Statut', '<span style="color:#fcd34d">⏳ attend ' + OWNER + '</span>'));
       if (x.statut === 'payee_att' && isOwner()) h += '<div class="err">' + esc(dtv.err) + '</div><div class="two" style="margin-top:10px"><button class="btn ghost" style="color:var(--danger)" id="dtvNo">❌ Pas payée</button><button class="btn" style="background:var(--cash);color:#04150b" id="dtvOk"' + (dtv.busy ? ' disabled' : '') + '>✅ J’approuve</button></div>';
     } else {
@@ -2384,7 +2387,7 @@ function dtvDraw() {
     const tot = open.reduce((a, y) => a + (y.montant || 0), 0), att = open.filter((y) => y.statut === 'payee_att').length;
     const line = (y, done) => { const j = Math.floor((Date.now() - tsMs(y.creeLe)) / 86400000), old = !done && j >= 7;
       return '<div data-dtv="' + y.id + '" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer"><span><b style="' + (old ? 'color:var(--danger)' : '') + '">' + (done ? '<s>' : '') + esc(y.client || 'Client') + ' · ' + money(y.montant || 0) + (done ? '</s>' : '') + '</b><br><span class="small">🛵 ' + esc(y.livreurNom || nomDe(y.livreur) || '—') + ' · ' +
-        (done ? (y.regleMode === 'cash' ? '💵 cash' : '📲 EMT') + ' · payée ' + esc(dtvWhen(y.regleLe)) + ' · ✓ approuvée' : esc(dtvRaison(y)) + ' · ' + esc(dtvWhen(y.creeLe)) + (old ? ' · <b style="color:var(--danger)">' + j + ' jours</b>' : '')) + '</span>' +
+        (done ? (y.regleMode === 'cash' ? '💵 cash' : '📲 EMT' + (dtvRef(y) ? ' · réf. ' + esc(dtvRef(y)) : '')) + ' · payée ' + esc(dtvWhen(y.regleLe)) + ' · ✓ approuvée' : esc(dtvRaison(y)) + ' · ' + esc(dtvWhen(y.creeLe)) + (old ? ' · <b style="color:var(--danger)">' + j + ' jours</b>' : '')) + '</span>' +
         (y.statut === 'payee_att' ? '<br><span style="display:inline-block;margin-top:3px;background:#f5b301;color:#111;border-radius:99px;padding:1px 8px;font-size:12px;font-weight:800">⏳ payée · attend ' + OWNER + '</span>' : '') + '</span><span class="small">›</span></div>'; };
     h = head('📒 Dettes') + '<div style="padding:10px 14px 40px"><div class="card center"><div class="small">Pas encore payé</div><div style="font-size:34px;font-weight:900;color:#fcd34d">' + money(tot) + '</div><div class="small">' + open.length + ' dette' + (open.length > 1 ? 's' : '') + (att ? ' · ' + att + ' attend' + (att > 1 ? 'ent' : '') + (isOwner() ? ' ton OK' : ' ' + OWNER) : '') + '</div></div>' +
       '<div class="card"><div class="label">À payer</div>' + (open.length ? open.slice(0, dtv.n).map((y) => line(y, false)).join('') : '<div class="small">Aucune dette. 👍</div>') +
