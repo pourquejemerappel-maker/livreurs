@@ -2174,6 +2174,10 @@ function startDettes() {
     if (dt.all.filter((x) => x.statut === 'demande').length > n0) bip();
     drawDettes(); if (dtv.open) dtvDraw(); autoRefresh();
   }, () => {}));
+  if (isOwner()) stops.push(onSnapshot(query(collection(db, 'emtMail'), where('recuLe', '>=', new Date(Date.now() - 21 * 86400000))), (qs) => { // v99 : avis Interac lus dans le Gmail (Wayne seulement)
+    EM.map = {}; qs.forEach((d) => { EM.map[d.id] = d.data(); }); EM.ok = true; if (ev.open) evDraw(); if (curTab === 'histo') drawHisto();
+  }, () => {}));
+  if (isOwner()) stops.push(onSnapshot(doc(db, 'config', 'emtBot'), (s2) => { EM.bot = s2.exists() ? s2.data() : null; if (ev.open) evDraw(); }, () => {}));
   if (canDette()) stops.push(onSnapshot(query(collection(db, 'dettes'), where('statut', '==', 'reglee')), (qs) => { // v97 : payées (3 semaines)
     dt.paid = []; qs.forEach((d) => dt.paid.push(Object.assign({ id: d.id }, d.data()))); if (dtv.open) dtvDraw();
   }, () => {}));
@@ -2430,6 +2434,65 @@ async function dtvDecide(x, ok) {
     dtv.id = null; dtv.err = '';
   } catch (e) { dtv.err = msg(e); }
   dtv.busy = false; dtvDraw();
+}
+
+// =====================================================================
+// v99 : 📲 Vérif. EMT (Wayne seulement) — n° de réf. entrés dans l'app comparés aux avis Interac du Gmail (emtMail, écrits par le notifier).
+// =====================================================================
+const EM = { map: {}, ok: false, bot: null };
+const ev = { open: false, day: null, data: null, busy: false, n: 8, nx: 6 };
+const emtAtt = (c, p) => { p = p || {}; const mode = c.paieMode || p.mode || 'int', total = p.total || ((c.L || 0) * cfg.prixL + (c.XL || 0) * cfg.prixXL + (c.frais || 0));
+  return mode === 'mix' ? (p.interac != null ? p.interac : Math.max(0, total - (c.encaisser || 0))) : (c.extraDe ? (Number(c.encaisser) || total) : total); };
+function emtEtat(ref, m, t) { const x = EM.map[String(ref || '').toUpperCase()];
+  if (x) return x.montant != null && Math.abs(x.montant - m) > 0.5 ? { k: 'diff', x } : { k: 'ok', x };
+  return Date.now() - (t || 0) < 3600000 || !EM.ok ? { k: 'att' } : { k: 'pas' }; }
+const EV_PILL = { ok: ['✓ email', '#14532d', '#86efac'], diff: ['⚠️ email', '#78350f', '#fde68a'], pas: ['❌ pas dans l’email', '#7f1d1d', '#fecaca'], att: ['⏳ pas encore lu', '#1f2937', '#d1d5db'] };
+const evPill = (e) => { const P = EV_PILL[e.k]; return '<span style="display:inline-block;border-radius:99px;padding:1px 8px;font-size:12px;font-weight:800;white-space:nowrap;background:' + P[1] + ';color:' + P[2] + '">' + P[0] + (e.k === 'diff' ? ' : ' + money(e.x.montant) : '') + '</span>'; };
+function emtBadge(c) { if (!isOwner() || !c.emtRef) return ''; try { const p = (hs.prv && hs.prv[c.id]) || prive[c.id], e = emtEtat(c.emtRef, emtAtt(c, p), tsMs(c.livreeLe)); return EV_PILL[e.k][0] + (e.k === 'diff' ? ' : ' + money(e.x.montant) : ''); } catch (e) { return ''; } }
+function openEv() { ev.open = true; ev.day = ev.day || new Date(soirStart().getTime() - (Date.now() - soirStart().getTime() < 6 * 3600000 ? 86400000 : 0)); ev.data = null; ev.n = 8; ev.nx = 6; evLoad(); }
+function evClose() { ev.open = false; const o = $('evOv'); if (o) o.remove(); }
+async function evLoad() {
+  ev.busy = true; evDraw();
+  const a = new Date(ev.day), b = new Date(a.getTime() + 86400000);
+  try {
+    const cs = (await rangeDocs('commandes', 'livreeLe', a, b)).filter((c) => c.statut === 'livree' && !c.test && c.emtRef);
+    const pv = {}; await Promise.all(cs.map((c) => getDoc(doc(db, 'cmdPrive', c.id)).then((s2) => { if (s2.exists()) pv[c.id] = s2.data(); }).catch(() => {})));
+    const ds = (await rangeDocs('dettes', 'regleLe', a, b)).filter((x) => x.regleRef && (x.statut === 'reglee' || x.statut === 'payee_att'));
+    const items = cs.map((c) => ({ ref: String(c.emtRef).toUpperCase(), m: emtAtt(c, pv[c.id]), t: tsMs(c.livreeLe), cl: c.client || 'Client', liv: c.livreurNom || nomDe(c.livreur), par: c.confirmeNom || '' }))
+      .concat(ds.map((x) => ({ ref: String(x.regleRef).toUpperCase(), m: x.montant || 0, t: tsMs(x.regleLe), cl: '📒 ' + (x.client || 'Client'), liv: x.livreurNom || '', par: x.regleParNom || '' })));
+    const mine = new Set(items.map((x) => x.ref));
+    const extra = Object.keys(EM.map).map((k) => Object.assign({ k }, EM.map[k])).filter((x) => { const t = tsMs(x.recuLe); return t >= a.getTime() && t < b.getTime() && !mine.has(x.k); });
+    const unk = []; await Promise.all(extra.map((x) => getDoc(doc(db, 'emtRefs', x.k)).then((s2) => { if (!s2.exists()) unk.push(x); }).catch(() => unk.push(x))));
+    ev.data = { items: items.sort((x, y) => y.t - x.t), unk: unk.sort((x, y) => tsMs(y.recuLe) - tsMs(x.recuLe)) };
+  } catch (e) { ev.data = { err: msg(e) }; }
+  ev.busy = false; evDraw();
+}
+function evDraw() {
+  if (!ev.open) return;
+  let o = $('evOv'); if (!o) { o = document.createElement('div'); o.id = 'evOv'; o.style.cssText = 'position:fixed;inset:0;z-index:80;background:var(--bg);overflow-y:auto;-webkit-overflow-scrolling:touch'; document.body.appendChild(o); }
+  const a = new Date(ev.day), lab = a.toLocaleDateString('fr-CA', { weekday: 'short', day: 'numeric', month: 'short' });
+  let h = '<div style="display:flex;align-items:center;gap:12px;padding:calc(env(safe-area-inset-top, 0px) + 22px) 14px 10px;position:sticky;top:0;background:var(--bg);z-index:2;border-bottom:1px solid var(--line)"><button class="btn ghost" style="width:auto;padding:12px 18px;font-size:16px" id="evX">‹ Retour</button><b style="font-size:18px">📲 Vérif. EMT</b></div><div style="padding:10px 14px 40px">';
+  h += '<div class="two" style="margin-bottom:10px"><button class="btn ghost" id="evP">‹</button><button class="btn ghost" id="evN"' + (a.getTime() >= soirStart().getTime() ? ' disabled' : '') + '>›</button></div>';
+  const bot = EM.bot && EM.bot.dernier ? tsMs(EM.bot.dernier) : 0;
+  if (ev.busy || !ev.data) h += '<div class="card small">Chargement…</div>';
+  else if (ev.data.err) h += '<div class="card small">' + esc(ev.data.err) + '</div>';
+  else {
+    const E = ev.data.items.map((x) => Object.assign({ e: emtEtat(x.ref, x.m, x.t) }, x)), n = (k) => E.filter((x) => x.e.k === k).length;
+    h += '<div class="card center"><div class="small">Nuit du ' + esc(lab) + ' · ' + E.length + ' EMT entrés dans l’app</div><div style="display:flex;justify-content:space-around;margin-top:8px">' +
+      [['ok', '✓ trouvés', '#86efac'], ['diff', '⚠️ montant', '#fde68a'], ['pas', '❌ pas trouvés', '#fca5a5']].map((z) => '<div><b style="font-size:26px;color:' + z[2] + '">' + n(z[0]) + '</b><div class="small">' + z[1] + '</div></div>').join('') + '</div>' +
+      (n('att') ? '<div class="small">' + n('att') + ' ⏳ pas encore lu' + (n('att') > 1 ? 's' : '') + '</div>' : '') +
+      '<div class="small" style="margin-top:6px">' + (bot ? 'dernière lecture des emails : ' + new Date(bot).toLocaleString('fr-CA', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '⚠️ le robot Gmail n’a encore rien envoyé') + '</div></div>';
+    const row = (x) => '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line)"><span><b>' + esc(x.cl) + ' · ' + money(x.m) + '</b><br><span class="small">' + (x.liv ? '🛵 ' + esc(x.liv) + ' · ' : '') + 'réf. ' + esc(x.ref) + (x.e.x && x.e.x.de ? ' · de ' + esc(x.e.x.de) : '') + (x.par ? ' · entré par ' + esc(x.par) : '') + ' · ' + new Date(x.t).toLocaleTimeString('fr-CA', { hour: '2-digit', minute: '2-digit' }) + '</span></span>' + evPill(x.e) + '</div>';
+    const bad = E.filter((x) => x.e.k === 'pas' || x.e.k === 'diff'), good = E.filter((x) => x.e.k === 'ok' || x.e.k === 'att');
+    h += '<div class="card"><div class="label">À regarder</div>' + (bad.length ? bad.map(row).join('') : '<div class="small">Rien à regarder ✓</div>') + '</div>';
+    if (ev.data.unk.length) h += '<div class="card"><div class="label">Reçus dans l’email mais pas dans l’app</div>' + ev.data.unk.map((x) => '<div style="display:flex;justify-content:space-between;gap:8px;padding:10px 0;border-bottom:1px solid var(--line)"><span><b>' + (x.montant != null ? money(x.montant) : '?') + '</b><br><span class="small">réf. ' + esc(x.ref || x.k) + (x.de ? ' · de ' + esc(x.de) : '') + ' · ' + new Date(tsMs(x.recuLe)).toLocaleTimeString('fr-CA', { hour: '2-digit', minute: '2-digit' }) + '</span></span></div>').join('') + '</div>';
+    h += '<div class="card"><div class="label">✓ Trouvés dans l’email</div>' + (good.length ? good.slice(0, ev.n).map(row).join('') : '<div class="small">Aucun.</div>') + (good.length > ev.n ? '<button class="btn ghost" id="evMore" style="margin-top:10px;border-style:dashed">＋ ' + (good.length - ev.n) + ' autres</button>' : '') + '</div>';
+  }
+  o.innerHTML = h + '</div>';
+  $('evX').onclick = evClose;
+  $('evP').onclick = () => { ev.day = new Date(new Date(ev.day).getTime() - 86400000); ev.n = 8; evLoad(); };
+  if ($('evN')) $('evN').onclick = () => { ev.day = new Date(new Date(ev.day).getTime() + 86400000); ev.n = 8; evLoad(); };
+  if ($('evMore')) $('evMore').onclick = () => { ev.n += 20; evDraw(); };
 }
 
 // =====================================================================
@@ -3379,7 +3442,7 @@ function hsTags(c, nom) {
   const t = [];
   if (c.statut === 'ajout') t.push('⏳ attend ' + nom);
   if (c.type === 'uber') t.push('🚕 Uber'); else if (c.type === 'pickup') t.push('📍 pick-up');
-  if (c.emtRef) t.push('✓ réf. ' + c.emtRef); else if (c.envoyePar) t.push('✓ EMT de ' + String(c.envoyePar).trim().split(/\s+/)[0]);
+  if (c.emtRef) { t.push('✓ réf. ' + c.emtRef); const eb = emtBadge(c); if (eb) t.push(eb); } else if (c.envoyePar) t.push('✓ EMT de ' + String(c.envoyePar).trim().split(/\s+/)[0]);
   if (c.nonRecu) t.push('🔴 pas reçu');
   if (c.paieModLe && !c.chg) t.push('✏️ modifié');
   if (c.qtyAvant) t.push('✏️ quantité');
@@ -4367,7 +4430,7 @@ async function detteSweep() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 97;
+const APP_V = 99;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
@@ -4676,6 +4739,7 @@ function mnItems() {
   }
   if (canDette() && me.role !== 'limite') { const att = dt.all.filter((x) => x.statut === 'payee_att').length, tot = dt.all.filter((x) => x.statut === 'ouverte' || x.statut === 'payee_att').reduce((a, x) => a + (x.montant || 0), 0);
     out.push({ sec: 'Dettes' }, { ic: '📒', lab: 'Dettes' + (tot ? ' · ' + money(tot) : ''), n: isOwner() ? att : 0, go: () => openDettes() }); } // v97
+  if (isOwner() && me.role !== 'limite') out.push({ ic: '📲', lab: 'Vérif. EMT', go: () => openEv() }); // v99 : Wayne seulement
   { const n92 = v92Count(); out.push({ sec: 'Argent · dépenses' }, { ic: '🧾', lab: v92Appr() ? 'Dépenses' + (v92.att.length ? ' à approuver' : '') : 'Dépenses', n: n92, go: () => openDep() }); // v92
     out.push({ ic: '🧮', lab: v92Appr() ? 'Maths' : 'Mes maths', go: () => openMaths() }); }
   if (isOwner() && !(me.role === 'limite')) out.push({ sec: 'Autres équipes' }, { ic: '🍁', lab: 'Ottawa', go: () => { location.href = 'ottawa.html'; } }); // v88 : raccourci, Wayne seulement
