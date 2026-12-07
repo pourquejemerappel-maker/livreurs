@@ -79,7 +79,7 @@ function histHtml(k) {
     else if (x.paie === 'interac') E.push({ t, v: x.part - it, lab: sq + q + ' · ' + hm(t) + (x.mix ? ' · 💵 Cash + 📲 EMT ' : ' · 📲 EMT ') + money(x.istat === 'ok' && x.montantDit != null ? x.montantDit : x.interac) + nv + st, val: '+' + x.part + ' − ' + it + ' = ' + (x.part - it < 0 ? '−' : '+') + money(Math.abs(x.part - it)), c: '#86efac' });
     else E.push({ t, v: x.part, lab: sq + q + ' · ' + hm(t) + (x.liv ? ' · 🛵 ' + (x.nom || 'livreur') : ' · 💵 Cash'), c: '#fcd34d' }); });
   S.remises.filter((r) => r.statut === 'recue').forEach((r) => { const t = ms(r.le), m = Number(r.montantDit != null ? r.montantDit : r.montant) || 0; E.push({ t, v: -m, lab: '💵 Donné à Wayne · ' + hm(t), c: '#93c5fd' }); });
-  S.recus.forEach((r) => { const t = ms(r.le); E.push({ t, v: -(Number(r.montant) || 0), lab: '💵 Reçu par Wayne · ' + hm(t), c: '#93c5fd' }); });
+  S.recus.forEach((r) => { const t = ms(r.le); E.push({ t, v: -(Number(r.montant) || 0), lab: (r.arrondi ? '✂️ Arrondi' : '💵 Reçu par Wayne') + ' · ' + hm(t), c: '#93c5fd' }); });
   S.deps.forEach((d) => { const v = depVal(d); if (!v) return; const t = ms(d.le); E.push({ t, v: -v, lab: '🧾 Dépense' + (d.liv ? ' 🛵 ' + (d.nom || '') : '') + ' · ' + DEP_RAISON + ' · ' + hm(t) + (d.statut === 'attente' ? ' ⏳' : ' ✓'), c: '#fca5a5' }); });
   const W = E.filter((e) => e.t >= k0).sort((a, b) => a.t - b.t), sum = W.reduce((a, e) => a + e.v, 0);
   let run = k.du - sum; const days = [];
@@ -245,7 +245,7 @@ function drawLiv(box) {
     h += '<div class="card c"><div class="sm">📦 Stock sur moi</div><div class="stk"><div><div class="big">' + me.P + '</div><span>P</span></div><div><div class="big">' + me.L + '</div><span>L</span></div></div><div class="sm" style="margin-top:4px">Inventaire de Boss : ' + k.stockP + ' P · ' + k.stockL + ' L</div><div class="err">' + esc(S.err) + '</div></div>';
     h += menu([MI('paye', '💸', 'Ma paye', pc.du > 0 ? BADGE('Boss te doit ' + money(pc.du)) : pc.du < 0 ? 'tu dois ' + money(-pc.du) : '0 $'), MI('mv', '📦', 'Prendre / remettre du stock'), MI('ventes', '🛒', 'Ventes de mon stock', me.tP || me.tL ? (me.tP ? me.tP + ' P ' : '') + (me.tL ? me.tL + ' L ' : '') + 'aujourd’hui' : ''), MI('deps', '🧾', 'Dépenses (ballons)', S.deps.some((d) => d.statut === 'liv') ? '⏳' : ''), MI('hist', '📜', 'Mon historique')]);
   }
-  if (pg === 'deps') { h += '<div class="card c" style="border:2px solid var(--gold)"><div class="sm">Tu as acheté des ballons ? Prends la photo de la facture. Boss approuve, puis le montant est remboursé dans ta paye.</div>' + depForm(Math.max(0, DEP_MAX - dep7())) + '</div>' + depHist(S.deps); }
+  if (pg === 'deps') { h += '<div class="card c" style="border:2px solid var(--gold)"><div class="sm">Tu as acheté des ballons ? Prends la photo de la facture. Boss approuve.</div>' + depForm(Math.max(0, DEP_MAX - dep7())) + '</div>' + depHist(S.deps); }
   if (pg === 'paye') h += payeDay(uid, S.payDay || jourDe(Date.now()), false, '');
   if (pg === 'mv') {
     if (f && f.t === 'lmv') {
@@ -348,12 +348,14 @@ function pgBind(box) {
   if ($('pgBack')) $('pgBack').onclick = () => { S.pg = ''; S.form = null; S.err = ''; S.payG = null; draw(); window.scrollTo(0, 0); };
 }
 // Paye d'un livreur jour par jour : + paye de chaque vente de son stock, − argent donné par Boss (sauf « pas reçu »). Le reste passe au lendemain.
+const BAL_FIN = 1796673600000;
 function payeCalc(uid) {
   const E = [], lv = S.livs.find((x) => x.id === uid) || (S.livMe && S.livMe.id === uid ? S.livMe : null);
   // v105 : solde de départ (ex. dette d'anciennes commandes), écrit une fois par Wayne.
   if (lv && Number(lv.soldeDepart)) E.push({ t: ms(lv.soldeLe) || 0, v: Number(lv.soldeDepart), lab: '📒 ' + esc(lv.soldeNote || 'Solde de départ'), c: Number(lv.soldeDepart) < 0 ? 'red' : 'gold' });
   S.ventes.filter((x) => x.de === uid && !x.annulee && Number(x.payeLiv) > 0).forEach((x) => E.push({ t: ms(x.le), v: Number(x.payeLiv), lab: (x.P ? '🟦 1 P' : '🟩 1 L') + ' · ' + hm(ms(x.le)), c: 'gold' }));
-  S.deps.filter((d) => d.liv && d.par === uid && (d.statut === 'attente' || d.statut === 'ok') && depVal(d) > 0).forEach((d) => E.push({ t: ms(d.le), v: depVal(d), lab: '🎈 Ballons remboursés · ' + hm(ms(d.le)) + (d.statut === 'attente' ? ' <span class="sm">(Wayne doit confirmer)</span>' : ''), c: 'grn' }));
+  // v107 : les ballons achetés par un livreur ne vont plus dans sa paye (seulement en moins de ce que Boss doit à Wayne). Les anciens (avant le 7 déc. 15 h) restent.
+  S.deps.filter((d) => d.liv && d.par === uid && ms(d.le) < BAL_FIN && (d.statut === 'attente' || d.statut === 'ok') && depVal(d) > 0).forEach((d) => E.push({ t: ms(d.le), v: depVal(d), lab: '🎈 Ballons remboursés · ' + hm(ms(d.le)) + (d.statut === 'attente' ? ' <span class="sm">(Wayne doit confirmer)</span>' : ''), c: 'grn' }));
   S.lpay.filter((x) => x.liv === uid).forEach((x) => E.push({ t: ms(x.le), v: x.statut === 'non' ? 0 : -Number(x.montant), lab: '💵 Donné · ' + hm(ms(x.le)) + ' ' + (x.statut === 'recu' ? '<span class="grn">✓ reçu</span>' : x.statut === 'non' ? '<span class="red">❌ pas reçu</span>' : '<span class="gold">⏳</span>'), c: x.statut === 'non' ? 'red' : '', m: Number(x.montant) }));
   E.sort((a, b) => a.t - b.t);
   const days = {}; let run = 0;
@@ -445,7 +447,7 @@ function drawFafa(box) {
   });
   h += notifCard();
   S.deps.filter((d) => d.statut === 'liv').forEach((d) => { const ph = S.photos[d.id]; if (ph === undefined) photoOf(d.id);
-    h += '<div class="card" style="border:2px solid var(--gold)"><b class="gold" style="font-size:17px">🧾 ' + esc(d.nom || 'Livreur') + ' a acheté des ballons · ' + money(d.montant) + '</b><div class="sm">' + jourTxt(jourDe(ms(d.le))) + ' · ' + hm(ms(d.le)) + ' · compté dans les 150 $ · remboursé dans sa paye</div>' +
+    h += '<div class="card" style="border:2px solid var(--gold)"><b class="gold" style="font-size:17px">🧾 ' + esc(d.nom || 'Livreur') + ' a acheté des ballons · ' + money(d.montant) + '</b><div class="sm">' + jourTxt(jourDe(ms(d.le))) + ' · ' + hm(ms(d.le)) + ' · compté dans les 150 $ · enlevé de ce que tu dois à Wayne</div>' +
       (ph ? '<img src="' + ph + '" data-big="' + d.id + '" style="width:100%;max-height:240px;object-fit:contain;border-radius:12px;background:#000;cursor:zoom-in;margin-top:6px">' : '<div class="sm c" style="padding:16px">' + (ph === '' ? 'Photo introuvable' : 'Chargement de la photo…') + '</div>') +
       '<div class="two" style="margin-top:8px"><button class="ghost" style="color:#f87171" data-bdno="' + d.id + '">❌ Refuser</button><button class="go" data-bdok="' + d.id + '">✅ J’approuve</button></div></div>'; });
   const pg = S.pg || '';
@@ -667,7 +669,7 @@ function drawWayne(box) {
   h += '<div class="card"><b>Jour par jour</b>' + (js.map((j) => { const e = ev[j]; let r = '';
     if (e.P || e.L) r += '<div class="row"><span>' + jourTxt(j) + ' · ' + [e.P ? e.P + ' P' : '', e.L ? e.L + ' L' : ''].filter(Boolean).join(' + ') + '</span><b>+' + money(e.part) + '</b></div>';
     e.deps.forEach((x) => { if (x.statut === 'liv' || x.statut === 'refuseB') return; const st = x.statut === 'attente' ? ' ⏳' : x.statut === 'ok' ? ' ✓' : ' ❌ refusée'; r += '<div class="row"><span>' + jourTxt(j) + ' · 🧾 dépense ' + (x.liv ? '🛵 ' + esc(x.nom || '') + ' ' : '') + hm(ms(x.le)) + '</span><b class="' + (x.statut === 'refuse' ? 'red' : 'gold') + '">' + (x.statut === 'refuse' ? '<s>−' + money(x.montant) + '</s>' : '−' + money(depVal(x))) + st + '</b></div>'; });
-    e.recu.forEach((x) => { r += '<div class="row"><span>' + jourTxt(j) + ' · ' + (x.fafa ? esc(x.fafa) + ' t’a donné' : 'reçu') + ' ' + hm(ms(x.le)) + '</span><b class="grn">−' + money(x.montant) + ' ✓</b></div>'; });
+    e.recu.forEach((x) => { r += '<div class="row"><span>' + jourTxt(j) + ' · ' + (x.arrondi ? '✂️ arrondi' : x.fafa ? esc(x.fafa) + ' t’a donné' : 'reçu') + ' ' + hm(ms(x.le)) + '</span><b class="grn">−' + money(x.montant) + ' ✓</b></div>'; });
     e.mods.sort((a, b) => a.le - b.le);
     if (e.mods.length) r += '<div style="padding:8px 0;border-top:1px solid var(--line)"><div class="sm"><b style="color:var(--text)">✏️ Modifications de ' + 'Boss' + '</b></div>' + e.mods.map((m) => '<div class="sm" style="padding:3px 0">' + hm(m.le) + ' · vente ' + (m.v.liv ? 'de 🛵 ' + esc(m.v.nom || 'livreur') + ' ' : '') + 'de ' + hm(ms(m.v.le)) + (m.type === 'annule' ? ' <b class="red">annulée</b> (1 ' + m.de + ' remise au stock)' : ' changée <b>' + m.de + ' → ' + m.a + '</b>') + '</div>').join('') + '</div>';
     e.dons.forEach((x) => { const st = x.statut === 'attente' ? ' ⏳' : x.statut === 'ok' ? ' ✓ accepté' : x.statut === 'refuse' ? ' ❌ refusé' : ''; r += '<div class="row sm"><span>' + jourTxt(j) + ' · 📦 stock ' + hm(ms(x.le)) + '</span><span' + (x.statut === 'refuse' ? ' style="text-decoration:line-through"' : '') + '>' + [x.P ? (x.P > 0 ? '+' : '') + x.P + ' P' : '', x.L ? (x.L > 0 ? '+' : '') + x.L + ' L' : ''].filter(Boolean).join(' ') + '</span><span>' + st + '</span></div>'; });
