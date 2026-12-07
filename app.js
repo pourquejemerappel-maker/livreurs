@@ -179,6 +179,21 @@ function buildTabs() {
   try { nrBadge(); } catch (e) {}
 }
 let curTab = '';
+// v97 : les pages calculées (Historique, 💵 Cash, Maths, Mon cash) se rechargent toutes seules quand une commande ou une dette change.
+let arT = null, arOn = false;
+function autoRefresh() {
+  if (!arOn) return; clearTimeout(arT);
+  arT = setTimeout(() => { try {
+    const ae = document.activeElement; if (ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName)) return autoRefresh(); // pas pendant qu'on écrit
+    const y = window.scrollY, keep = () => setTimeout(() => window.scrollTo(0, y), 0);
+    if (curTab === 'histo' && hs.text != null && !hs.busy && !hx.edit && !hx.mode && !ad.open) loadHisto().then(keep).catch(() => {});
+    if (curTab === 'cash' && !cs.busy) loadCash().then(keep).catch(() => {});
+    if (curTab === 'mcash') v73Load().catch(() => {});
+    if (v92.open === 'maths') (v92Appr() ? loadCash() : v73Load()).then(() => v92Maths()).catch(() => {});
+  } catch (e) {} }, 2500);
+}
+setTimeout(() => { arOn = true; }, 8000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') autoRefresh(); });
 function setTab(t) {
   if (t === 'histo' && typeof drawHisto === 'function') setTimeout(drawHisto, 0);
   if (t === 'cash') setTimeout(() => loadCash(), 0);
@@ -743,7 +758,7 @@ function startOrders() {
   stops.push(onSnapshot(doc(db, 'config', 'app'), (s) => { if (s.exists()) cfg = Object.assign({ prixL: 150, prixXL: 220, mapsKey: '' }, s.data()); renderAll(); renderSoiree(); renderCfg(); }, () => {}));
   if (isOwner() || isStaff()) {
     stops.push(onSnapshot(query(collection(db, 'commandes'), where('statut', 'in', ['attente', 'assignee', 'ici'])), (qs) => {
-      cmds = {}; qs.forEach((d) => { if (!hidDoc(d.data())) cmds[d.id] = Object.assign({ id: d.id }, d.data()); }); renderAll(); qtySync(); try { siteWatch('o', Object.values(cmds)); } catch (e) {}
+      cmds = {}; qs.forEach((d) => { if (!hidDoc(d.data())) cmds[d.id] = Object.assign({ id: d.id }, d.data()); }); renderAll(); qtySync(); autoRefresh(); try { siteWatch('o', Object.values(cmds)); } catch (e) {}
     }, (e) => console.warn(e)));
     stops.push(onSnapshot(query(collection(db, 'commandes'), where('nonRecu', '==', true)), (qs) => { // v41
       nr.list = []; qs.forEach((d) => nr.list.push(Object.assign({ id: d.id }, d.data()))); nr.list = nr.list.filter((c) => c.statut === 'livree' && !hidDoc(c)).sort((a, b) => tsMs(a.livreeLe) - tsMs(b.livreeLe));
@@ -752,6 +767,8 @@ function startOrders() {
     { const k0 = dayKey(soirStart()), k1 = dayKey(new Date(soirStart().getTime() - 86400000)); // v42 : ventes des livreurs
       stops.push(onSnapshot(query(collection(db, 'commandes'), where('venteJour', 'in', [k0, k1])), (qs) => {
         qs.forEach((d) => { const c = Object.assign({ id: d.id }, d.data()); if (c.vente && !hidDoc(c)) ventePop(c); }); }, (e) => console.warn(e))); }
+    stops.push(onSnapshot(query(collection(db, 'commandes'), where('livreeLe', '>=', new Date(soirStart().getTime() - 12 * 3600000))), () => autoRefresh(), () => {})); // v97 : livraisons, ventes, changements du jour
+    stops.push(onSnapshot(query(collection(db, 'remises'), where('le', '>=', new Date(soirStart().getTime() - 12 * 3600000))), () => autoRefresh(), () => {})); // v97 : argent remis
     stops.push(onSnapshot(collection(db, 'reglages'), (qs) => { regs = {}; qs.forEach((d) => { if (!hidId(d.id)) regs[d.id] = d.data(); }); }, () => {}));
     stops.push(onSnapshot(query(collection(db, 'cmdPrive'), where('actif', '==', true)), (qs) => {
       prive = {}; qs.forEach((d) => { prive[d.id] = d.data(); }); renderAll();
@@ -2144,15 +2161,21 @@ async function rendreA(mid, nom, m) {
 //                 statut: 'demande' | 'ouverte' | 'refusee' | 'reglee', creePar, creeParNom, creeLe, ... }
 // Le livreur la demande à la porte → MOUSSE ou le propriétaire accepte. Eux deux voient toutes les dettes ;
 // les autres voient seulement les leurs. Rappel au livreur responsable à chaque ouverture de l'app ; revue le lundi.
-const dt = { all: [], mine: [], door: {}, disp: null, page: false, okRappel: false, lundiVu: false };
+const dt = { all: [], mine: [], paid: [], door: {}, disp: null, page: false, okRappel: false, lundiVu: false };
+// v97 : qui a le cash d'une dette payée en cash (regleCash) — sinon le responsable. payee_att = payée par MOUSSE, attend Wayne.
+const detteHolder = (x) => x.regleCash || x.responsable;
+const detteCashOn = (x) => (x.statut === 'reglee' || x.statut === 'payee_att') && x.regleMode === 'cash';
 const canDette = () => me && (isOwner() || me.role === 'complet');
 function startDettes() {
   if (!me) return;
-  if (canDette()) stops.push(onSnapshot(query(collection(db, 'dettes'), where('statut', 'in', ['demande', 'ouverte', 'attente_livreur'])), (qs) => {
+  if (canDette()) stops.push(onSnapshot(query(collection(db, 'dettes'), where('statut', 'in', ['demande', 'ouverte', 'attente_livreur', 'payee_att'])), (qs) => {
     const n0 = dt.all.filter((x) => x.statut === 'demande').length;
     dt.all = []; qs.forEach((d) => dt.all.push(Object.assign({ id: d.id }, d.data())));
     if (dt.all.filter((x) => x.statut === 'demande').length > n0) bip();
-    drawDettes();
+    drawDettes(); if (dtv.open) dtvDraw(); autoRefresh();
+  }, () => {}));
+  if (canDette()) stops.push(onSnapshot(query(collection(db, 'dettes'), where('statut', '==', 'reglee')), (qs) => { // v97 : payées (3 semaines)
+    dt.paid = []; qs.forEach((d) => dt.paid.push(Object.assign({ id: d.id }, d.data()))); if (dtv.open) dtvDraw();
   }, () => {}));
   // Les miennes : celles dont je suis responsable, et celles que j'ai demandées.
   const mine = {};
@@ -2180,7 +2203,7 @@ function detteDoor(c) {
   const ex = dt.mine.find((y) => y.cmd === c.id && y.statut !== 'refusee');
   if (ex) return '<div class="small" style="margin-top:8px">📒 Dette ' + (ex.montant ? money(ex.montant) + ' ' : '') + '— ' + (ex.statut === 'demande' ? 'en attente du dispatch…' : 'acceptée ✓') + ' (responsable : ' + (ex.responsable === myMid() ? 'toi' : 'le dispatch') + ')</div>';
   const f = dt.door[c.id];
-  if (!f) return '<button class="linkbtn" id="dtOpen" style="margin-top:8px">📒 Le client paie plus tard</button>';
+  if (!f) return ''; // v97 : plus de dette demandée par le livreur (le dispatch crée les dettes)
   return '<div class="msgc" style="margin-top:8px"><div class="small">Qui est responsable ?</div><div class="seg" id="dtResp" style="margin:4px 0">' +
     [['moi', 'Moi'], ['dispatch', 'Le dispatch']].map((x) => '<button data-r="' + x[0] + '" class="' + (f.resp === x[0] ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div>' +
     (c.bloque ? '<div class="small">Montant : l’EMT pas reçu (le dispatch le connaît).</div>' : '<div class="small">Montant pas payé</div><input id="dtAmt" type="number" inputmode="numeric" value="' + esc(f.amt) + '">') +
@@ -2271,13 +2294,13 @@ function drawDettes() {
     let h = '';
     if (canDette()) {
       const dem = dt.all.filter((x) => x.statut === 'demande');
-      if (dem.length) h += '<div class="card alert"><div class="label">📒 Dette demandée</div>' + dem.map((x) => '<div class="item"><b>' + esc(x.livreurNom) + '</b> : ' + esc(x.client) + ' paie plus tard' +
+      if (false && dem.length) h += '<div class="card alert"><div class="label">📒 Dette demandée</div>' + dem.map((x) => '<div class="item"><b>' + esc(x.livreurNom) + '</b> : ' + esc(x.client) + ' paie plus tard' +
         (x.montant ? ' · <b>' + money(x.montant) + '</b>' : ' · EMT pas reçu (' + money((prive[x.cmd] && prive[x.cmd].interac) || 0) + ')') +
         '<div class="small">Responsable : ' + (x.responsable === 'dispatch' ? 'le dispatch (toi si tu acceptes)' : esc(x.livreurNom)) + (x.note ? ' · 📝 ' + esc(x.note) : '') + '</div>' +
         '<div class="two" style="margin-top:8px"><button class="btn red sm" data-dno="' + x.id + '">Refuser</button><button class="btn ok sm" data-dyes="' + x.id + '">' + (x.responsable === 'dispatch' ? 'Je confirme (responsable)' : 'Accepter') + '</button></div></div>').join('') + '</div>';
       const open = dt.all.filter((x) => x.statut === 'ouverte');
       let vu = ''; try { vu = localStorage.getItem('dettesLundi') || ''; } catch (e) {}
-      if (isMonday() && open.length && vu !== new Date().toDateString()) h += '<div class="card"><div class="label">📒 Lundi : on vérifie les dettes</div><div class="small">' + open.length + ' dette' + (open.length > 1 ? 's' : '') + ' pas réglée' + (open.length > 1 ? 's' : '') + ' · ' + money(open.reduce((a, x) => a + (x.montant || 0), 0)) + '</div>' +
+      if (false && isMonday() && open.length && vu !== new Date().toDateString()) h += '<div class="card"><div class="label">📒 Lundi : on vérifie les dettes</div><div class="small">' + open.length + ' dette' + (open.length > 1 ? 's' : '') + ' pas réglée' + (open.length > 1 ? 's' : '') + ' · ' + money(open.reduce((a, x) => a + (x.montant || 0), 0)) + '</div>' +
         '<div class="two" style="margin-top:8px"><button class="btn ghost sm" id="dlVu">Vu</button><button class="btn sm" id="dlGo">Voir les dettes</button></div></div>';
     }
     top.innerHTML = h;
@@ -2302,6 +2325,7 @@ function drawDettes() {
   // 3) Page 📒 Dettes (petit lien en bas de Stock) : tout pour toi et MOUSSE, seulement les siennes pour les autres
   if (!me) return;
   const pg = $(isOwner() || isStaff() ? 'dettePage' : 'dettePageMe'); if (!pg) return;
+  if (canDette()) { pg.innerHTML = ''; return; } // v97 : Wayne et MOUSSE passent par ☰ › 📒 Dettes
   const list = (canDette() ? dt.all : dt.mine.filter((x) => x.responsable === myMid() || x.creePar === myMid())).filter((x) => x.statut === 'ouverte' || x.statut === 'attente_livreur' || (x.statut === 'demande' && !canDette()));
   const tot = list.filter((x) => x.statut === 'ouverte').reduce((a, x) => a + (x.montant || 0), 0);
   if (!list.length && !dt.page) { pg.innerHTML = '<button class="linkbtn small" id="dpOpen" style="opacity:.6">📒 Dettes</button>'; }
@@ -2315,6 +2339,94 @@ function drawDettes() {
   if ($('dpClose')) $('dpClose').onclick = () => { dt.page = false; dt.ask = null; drawDettes(); };
   pg.querySelectorAll('[data-ask]').forEach((b) => { b.onclick = () => { dt.ask = b.dataset.ask; drawDettes(); }; });
   pg.querySelectorAll('[data-reg]').forEach((b) => { b.onclick = () => { dt.ask = null; detteRegler(dt.all.find((x) => x.id === b.dataset.id), b.dataset.reg); }; });
+}
+
+// =====================================================================
+// v97 : ☰ › 📒 Dettes (Wayne + MOUSSE) — une seule page : à payer (plus récentes en haut, « + N autres »), payées en bas (3 semaines).
+// Payer : cash (qui a le cash : Wayne / MOUSSE / le livreur) ou EMT (n° de réf.). Wayne → payée tout de suite ; MOUSSE → ⏳ attend Wayne.
+// =====================================================================
+const dtv = { open: false, id: null, n: 8, np: 6, f: null, err: '', busy: false };
+const DT_KEEP = 21 * 86400000;
+function openDettes() { dtv.open = true; dtv.id = null; dtv.f = null; dtv.err = ''; dtv.n = 8; dtv.np = 6; dtvDraw(); }
+function dtvClose() { dtv.open = false; const o = $('dtvOv'); if (o) o.remove(); }
+const dtvWhen = (t) => { const d = new Date(tsMs(t)); return d.toLocaleDateString('fr-CA', { weekday: 'short', day: 'numeric', month: 'short' }) + ' · ' + d.toLocaleTimeString('fr-CA', { hour: '2-digit', minute: '2-digit' }); };
+const dtvRaison = (x) => (x.note || (x.cmd && prive[x.cmd] && prive[x.cmd].interac ? 'EMT pas rentré' : '') || 'Dette');
+const dtvHold = (id) => (id === 'proprietaire' ? OWNER : nomDe(id));
+function dtvDraw() {
+  if (!dtv.open) return;
+  let o = $('dtvOv'); if (!o) { o = document.createElement('div'); o.id = 'dtvOv'; o.style.cssText = 'position:fixed;inset:0;z-index:80;background:var(--bg);overflow-y:auto;-webkit-overflow-scrolling:touch'; document.body.appendChild(o); }
+  const head = (t) => '<div style="display:flex;align-items:center;gap:12px;padding:calc(env(safe-area-inset-top, 0px) + 22px) 14px 10px;position:sticky;top:0;background:var(--bg);z-index:2;border-bottom:1px solid var(--line)"><button class="btn ghost" style="width:auto;padding:12px 18px;font-size:16px" id="dtvX">‹ Retour</button><b style="font-size:18px">' + t + '</b></div>';
+  const open = dt.all.filter((x) => x.statut === 'ouverte' || x.statut === 'payee_att').sort((a, b) => tsMs(b.creeLe) - tsMs(a.creeLe));
+  const paid = dt.paid.filter((x) => Date.now() - tsMs(x.approuveLe || x.regleLe) < DT_KEEP).sort((a, b) => tsMs(b.approuveLe || b.regleLe) - tsMs(a.approuveLe || a.regleLe));
+  let h;
+  const x = dtv.id ? dt.all.find((y) => y.id === dtv.id) || dt.paid.find((y) => y.id === dtv.id) : null;
+  if (x) {
+    const row = (k, v) => '<div style="display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)"><span class="small">' + k + '</span><b style="text-align:right">' + v + '</b></div>';
+    const c = x.cmd ? cmds[x.cmd] : null, jours = Math.floor((Date.now() - tsMs(x.creeLe)) / 86400000);
+    h = head('📒 Dette') + '<div style="padding:10px 14px 40px"><div class="card"><b style="font-size:20px">' + esc(x.client || 'Client') + ' · ' + money(x.montant || 0) + '</b>' +
+      row('Livreur', '🛵 ' + esc(x.livreurNom || nomDe(x.livreur) || '—')) + row('Créée le', esc(dtvWhen(x.creeLe))) + row('Créée par', esc(x.creeParNom || nomDe(x.creePar) || '—')) + row('Raison', esc(dtvRaison(x))) +
+      (c ? row('Commande', (c.L ? c.L + ' L ' : '') + (c.XL ? c.XL + ' XL ' : '') + '· ' + money(totNow(c))) : '') + row('Responsable', esc(respNom(x))) + (x.statut === 'reglee' || x.statut === 'payee_att' ? '' : row('Depuis', jours + ' jour' + (jours > 1 ? 's' : '')));
+    if (x.statut === 'reglee' || x.statut === 'payee_att') {
+      h += row('Payée', (x.regleMode === 'cash' ? '💵 cash · chez ' + esc(dtvHold(detteHolder(x))) : '📲 EMT' + (x.regleRef ? ' · réf. ' + esc(x.regleRef) : '')) ) + row('Le', esc(dtvWhen(x.regleLe))) + row('Par', esc(x.regleParNom || '')) +
+        (x.statut === 'reglee' ? row('Statut', '<span style="color:var(--cash)">✓ approuvée</span>') : row('Statut', '<span style="color:#fcd34d">⏳ attend ' + OWNER + '</span>'));
+      if (x.statut === 'payee_att' && isOwner()) h += '<div class="err">' + esc(dtv.err) + '</div><div class="two" style="margin-top:10px"><button class="btn ghost" style="color:var(--danger)" id="dtvNo">❌ Pas payée</button><button class="btn" style="background:var(--cash);color:#04150b" id="dtvOk"' + (dtv.busy ? ' disabled' : '') + '>✅ J’approuve</button></div>';
+    } else {
+      const f = dtv.f;
+      if (!f) h += '<div style="margin-top:12px"><b>💵 Marquer payée</b><div class="two" style="margin-top:8px"><button class="btn" style="background:var(--cash);color:#04150b" id="dtvCash">💵 Cash</button><button class="btn ghost" id="dtvEmt">📲 EMT</button></div></div>';
+      else if (f.mode === 'cash') { const opts = [['proprietaire', '👤 ' + OWNER], ['mousse', '🧑‍💼 ' + nomDe('mousse')]].concat(x.livreur && x.livreur !== 'mousse' ? [[x.livreur, '🛵 ' + (x.livreurNom || nomDe(x.livreur))]] : []);
+        h += '<div style="margin-top:12px"><b>💵 Payée en cash · qui a le cash dans les mains ?</b><div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">' + opts.map((o2) => '<button class="btn ' + (f.who === o2[0] ? '' : 'ghost') + '" data-dtvw="' + o2[0] + '">' + esc(o2[1]) + '</button>').join('') + '</div>' +
+          '<div class="small" style="margin-top:6px">' + (f.who && f.who !== 'proprietaire' ? '+' + money(x.montant || 0) + ' dans ce qu’il doit remettre (💵 Cash)' : f.who ? 'Tu l’as déjà : rien à remettre.' : '') + '</div>'; }
+      else h += '<div style="margin-top:12px"><b>📲 Payée par EMT</b>' + refInput('dtvRef', f.ref || '') + '</div>';
+      if (f) h += '<div class="err">' + esc(dtv.err) + '</div><div class="two" style="margin-top:8px"><button class="btn ghost" id="dtvBk">Retour</button><button class="btn" id="dtvGo"' + (dtv.busy ? ' disabled' : '') + '>' + (isOwner() ? 'Confirmer' : 'Envoyer à ' + OWNER) + '</button></div>' + (isOwner() ? '' : '<div class="small" style="margin-top:6px">⏳ Elle reste dans la liste jusqu’à ce que ' + OWNER + ' approuve.</div>');
+    }
+    h += '</div></div>';
+  } else {
+    const tot = open.reduce((a, y) => a + (y.montant || 0), 0), att = open.filter((y) => y.statut === 'payee_att').length;
+    const line = (y, done) => { const j = Math.floor((Date.now() - tsMs(y.creeLe)) / 86400000), old = !done && j >= 7;
+      return '<div data-dtv="' + y.id + '" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer"><span><b style="' + (old ? 'color:var(--danger)' : '') + '">' + (done ? '<s>' : '') + esc(y.client || 'Client') + ' · ' + money(y.montant || 0) + (done ? '</s>' : '') + '</b><br><span class="small">🛵 ' + esc(y.livreurNom || nomDe(y.livreur) || '—') + ' · ' +
+        (done ? (y.regleMode === 'cash' ? '💵 cash' : '📲 EMT') + ' · payée ' + esc(dtvWhen(y.regleLe)) + ' · ✓ approuvée' : esc(dtvRaison(y)) + ' · ' + esc(dtvWhen(y.creeLe)) + (old ? ' · <b style="color:var(--danger)">' + j + ' jours</b>' : '')) + '</span>' +
+        (y.statut === 'payee_att' ? '<br><span style="display:inline-block;margin-top:3px;background:#f5b301;color:#111;border-radius:99px;padding:1px 8px;font-size:12px;font-weight:800">⏳ payée · attend ' + OWNER + '</span>' : '') + '</span><span class="small">›</span></div>'; };
+    h = head('📒 Dettes') + '<div style="padding:10px 14px 40px"><div class="card center"><div class="small">Pas encore payé</div><div style="font-size:34px;font-weight:900;color:#fcd34d">' + money(tot) + '</div><div class="small">' + open.length + ' dette' + (open.length > 1 ? 's' : '') + (att ? ' · ' + att + ' attend' + (att > 1 ? 'ent' : '') + (isOwner() ? ' ton OK' : ' ' + OWNER) : '') + '</div></div>' +
+      '<div class="card"><div class="label">À payer</div>' + (open.length ? open.slice(0, dtv.n).map((y) => line(y, false)).join('') : '<div class="small">Aucune dette. 👍</div>') +
+      (open.length > dtv.n ? '<button class="btn ghost" id="dtvMore" style="margin-top:10px;border-style:dashed">＋ ' + (open.length - dtv.n) + ' autre' + (open.length - dtv.n > 1 ? 's' : '') + '</button>' : '') + '</div>' +
+      '<div class="card" style="opacity:.85"><div class="label">✅ Payées</div><div class="small">restent 3 semaines, puis s’effacent de la liste</div>' + (paid.length ? paid.slice(0, dtv.np).map((y) => line(y, true)).join('') : '<div class="small" style="margin-top:6px">Aucune pour l’instant.</div>') +
+      (paid.length > dtv.np ? '<button class="btn ghost" id="dtvMoreP" style="margin-top:10px;border-style:dashed">＋ ' + (paid.length - dtv.np) + ' autre' + (paid.length - dtv.np > 1 ? 's' : '') + '</button>' : '') + '</div></div>';
+  }
+  o.innerHTML = h;
+  $('dtvX').onclick = () => { if (dtv.id) { dtv.id = null; dtv.f = null; dtv.err = ''; dtvDraw(); } else dtvClose(); };
+  o.querySelectorAll('[data-dtv]').forEach((b) => { b.onclick = () => { dtv.id = b.dataset.dtv; dtv.f = null; dtv.err = ''; dtvDraw(); o.scrollTop = 0; }; });
+  if ($('dtvMore')) $('dtvMore').onclick = () => { dtv.n += 10; dtvDraw(); };
+  if ($('dtvMoreP')) $('dtvMoreP').onclick = () => { dtv.np += 10; dtvDraw(); };
+  if ($('dtvCash')) $('dtvCash').onclick = () => { dtv.f = { mode: 'cash', who: null }; dtv.err = ''; dtvDraw(); };
+  if ($('dtvEmt')) $('dtvEmt').onclick = () => { dtv.f = { mode: 'int', ref: '' }; dtv.err = ''; dtvDraw(); };
+  if ($('dtvBk')) $('dtvBk').onclick = () => { dtv.f = null; dtv.err = ''; dtvDraw(); };
+  o.querySelectorAll('[data-dtvw]').forEach((b) => { b.onclick = () => { dtv.f.who = b.dataset.dtvw; dtvDraw(); }; });
+  if ($('dtvRef')) $('dtvRef').oninput = (e) => { dtv.f.ref = e.target.value; };
+  if ($('dtvGo')) $('dtvGo').onclick = () => dtvPay(x);
+  if ($('dtvOk')) $('dtvOk').onclick = () => dtvDecide(x, true);
+  if ($('dtvNo')) $('dtvNo').onclick = () => dtvDecide(x, false);
+}
+async function dtvPay(x) {
+  const f = dtv.f; if (!x || !f || dtv.busy) return;
+  const o = { regleMode: f.mode, reglePar: myMid(), regleParNom: me.nom || OWNER, regleLe: serverTimestamp() };
+  if (f.mode === 'cash') { if (!f.who) { dtv.err = 'Choisis qui a le cash.'; return dtvDraw(); } o.regleCash = f.who; }
+  else { const R = normRef(($('dtvRef') && $('dtvRef').value) || f.ref || ''); const bad = await refCheck(R); if (bad) { dtv.err = bad; return dtvDraw(); } o.regleRef = R; }
+  o.statut = isOwner() ? 'reglee' : 'payee_att'; if (isOwner()) o.approuveLe = serverTimestamp();
+  dtv.busy = true; dtvDraw();
+  try { await writeBatch(db).update(doc(db, 'dettes', x.id), o).commit(); dtv.f = null; dtv.err = ''; dtv.id = null;
+    if (!isOwner()) notifyMsg('proprietaire', '📒 ' + (me.nom || 'MOUSSE') + ' dit que la dette de ' + (x.client || 'client') + ' (' + money(x.montant || 0) + ') est payée ' + (f.mode === 'cash' ? 'en cash' : 'par EMT') + ' — à approuver');
+  } catch (e) { dtv.err = msg(e); }
+  dtv.busy = false; dtvDraw();
+}
+async function dtvDecide(x, ok) {
+  if (!x || dtv.busy) return; dtv.busy = true; dtvDraw();
+  try {
+    if (ok) await writeBatch(db).update(doc(db, 'dettes', x.id), { statut: 'reglee', approuveLe: serverTimestamp() }).commit();
+    else { await writeBatch(db).update(doc(db, 'dettes', x.id), { statut: 'ouverte', regleMode: deleteField(), regleCash: deleteField(), regleRef: deleteField(), reglePar: deleteField(), regleParNom: deleteField(), regleLe: deleteField(), refusLe: serverTimestamp() }).commit();
+      if (x.reglePar && x.reglePar !== 'proprietaire') notifyMsg(x.reglePar, '📒 ' + OWNER + ' dit que la dette de ' + (x.client || 'client') + ' (' + money(x.montant || 0) + ') n’est pas payée'); }
+    dtv.id = null; dtv.err = '';
+  } catch (e) { dtv.err = msg(e); }
+  dtv.busy = false; dtvDraw();
 }
 
 // =====================================================================
@@ -2694,8 +2806,8 @@ function drawHisto() {
     '<label class="hsDate">' + esc(lab2) + ' <span class="small">📅</span><input type="date" id="hDate" value="' + a.toISOString().slice(0, 10) + '"></label>' +
     '<button class="hsArr" id="hNext"' + (b > new Date() ? ' disabled' : '') + '>›</button>' +
     '<div class="hsTog">' + [['jour', 'Soirée'], ['sem', 'Semaine']].map((x) => '<button data-hm="' + x[0] + '" class="' + ((x[0] === 'sem') === hs.week ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div></div>' +
-    '<div class="hsChips">' + [['tout', 'Tout'], ['cash', '🔵 Cash'], ['emt', '🟡 EMT'], ['ver', '⚠️ À vérifier']].map((x) => '<button data-hf="' + x[0] + '" class="' + ((hs.f || 'tout') === x[0] ? 'on' : '') + '"' + (x[0] === 'ver' && nrN ? ' style="border-color:#ef4444"' : '') + '>' + x[1] + (x[0] === 'ver' && nrN ? ' <span class="hsDot">' + nrN + '</span>' : '') + '</button>').join('') + '</div>' +
-    (nrN && hs.f !== 'ver' ? '<div class="hsPop" data-hf="ver">🔴 ' + nrN + ' paiement' + (nrN > 1 ? 's' : '') + ' à vérifier — touche ici</div>' : '') +
+    '<div class="hsChips">' + [['tout', 'Tout'], ['cash', '🔵 Cash'], ['emt', '🟡 EMT']].map((x) => '<button data-hf="' + x[0] + '" class="' + ((hs.f || 'tout') === x[0] ? 'on' : '') + '"' + (x[0] === 'ver' && nrN ? ' style="border-color:#ef4444"' : '') + '>' + x[1] + (x[0] === 'ver' && nrN ? ' <span class="hsDot">' + nrN + '</span>' : '') + '</button>').join('') + '</div>' +
+    (false && nrN && hs.f !== 'ver' ? '<div class="hsPop" data-hf="ver">🔴 ' + nrN + ' paiement' + (nrN > 1 ? 's' : '') + ' à vérifier — touche ici</div>' : '') +
     (hs.busy ? '<div class="small" style="margin-top:6px">Chargement…</div>' : '') + '</div>' + (hs.f === 'ver' ? nrHtml() : '') +
     (!hs.busy && hs.text != null ? histoPeople() + histoTotals() + addHtml() + '<div class="two"><button class="btn ghost sm" id="hCsv">⬇️ CSV (Sheet)</button><button class="btn ok sm" id="hShare">Partager</button></div>' +
       '<div class="small" style="margin-top:6px">Le CSV s’ouvre dans Google Sheets (Fichier → Importer) ou Excel.</div>' : '');
@@ -4110,8 +4222,9 @@ async function soldeMoi() {
     const rv = await getDocs(query(collection(db, 'remises'), where('vers', '==', mid)));
     rv.forEach((x) => { const r = x.data(), t = tsMs(r.le); if (r.statut !== 'recue' || t < d0.getTime() || cut.ex.includes(x.id)) return; inn += r.montant || 0; if (t >= t0.getTime()) innT += r.montant || 0; });
   }
-  try { const dq = await getDocs(query(collection(db, 'dettes'), where('responsable', '==', mid))); // dette réglée en cash = cash à remettre
-    dq.forEach((x) => { const r = x.data(), t = tsMs(r.regleLe); if (r.statut !== 'reglee' || r.regleMode !== 'cash' || t < d0.getTime()) return; inn += r.montant || 0; if (t >= t0.getTime()) innT += r.montant || 0; }); } catch (e) {}
+  try { const seen = {}; // dette payée en cash = cash à remettre par celui qui l'a dans les mains (v97)
+    for (const f of ['responsable', 'livreur']) { const dq = await getDocs(query(collection(db, 'dettes'), where(f, '==', mid)));
+      dq.forEach((x) => { if (seen[x.id]) return; seen[x.id] = 1; const r = x.data(), t = tsMs(r.regleLe); if (!detteCashOn(r) || detteHolder(r) !== mid || t < d0.getTime()) return; inn += r.montant || 0; if (t >= t0.getTime()) innT += r.montant || 0; }); } } catch (e) {}
   try { const bq = await getDocs(query(collection(db, 'bonus'), where('mid', '==', mid), where('statut', '==', 'ok'))); // v73 (v82 : statut filtré) : bonus acceptés = gardés du cash
     bq.forEach((x) => { const b = x.data(), t = tsMs(b.le); if (b.statut !== 'ok' || t < d0.getTime()) return; out += b.montant || 0; if (t >= t0.getTime()) outT += b.montant || 0; }); } catch (e) {}
   try { const dq = await getDocs(query(collection(db, 'depenses'), where('mid', '==', mid))); // v92 : dépenses (en attente ou approuvées)
@@ -4154,9 +4267,13 @@ async function loadCash() {
       const rid = x.responsable; if (!rid || rid === 'dispatch' || rid === 'proprietaire') return;
       if (skip(rid, tsMs(x.statut === 'reglee' ? x.regleLe : x.creeLe))) return;
       if (x.statut === 'ouverte') { const p = per(rid); p.dette += x.montant || 0; day(p, tsMs(x.creeLe)).lines.push({ t: tsMs(x.creeLe), txt: '📒 Dette ouverte · ' + (x.client || ''), m: 0, dm: x.montant || 0, att: true }); }
-      if (x.statut === 'reglee' && tsMs(x.regleLe) >= CASH_START.getTime()) { const p = per(rid), cash = x.regleMode === 'cash';
-        day(p, tsMs(x.regleLe)).lines.push({ t: tsMs(x.regleLe), txt: '📒 Dette réglée ' + (cash ? 'en cash' : 'par EMT') + ' · ' + (x.client || ''), m: cash ? (x.montant || 0) : 0, dm: cash ? 0 : x.montant || 0, ok: true });
-        if (cash) p.solde += x.montant || 0; }
+    });
+    dts.forEach((x) => { // v97 : dette payée → la ligne va chez celui qui a le cash (ou le responsable pour l'EMT)
+      if ((x.statut !== 'reglee' && x.statut !== 'payee_att') || tsMs(x.regleLe) < CASH_START.getTime()) return;
+      const cash = x.regleMode === 'cash', rid = cash ? detteHolder(x) : x.responsable; if (!rid || rid === 'dispatch' || rid === 'proprietaire') return;
+      if (skip(rid, tsMs(x.regleLe))) return; const p = per(rid), att = x.statut === 'payee_att';
+      day(p, tsMs(x.regleLe)).lines.push({ t: tsMs(x.regleLe), txt: '📒 Dette payée ' + (cash ? 'en cash' : 'par EMT') + ' · ' + (x.client || '') + (att ? ' ⏳' : ''), m: cash ? (x.montant || 0) : 0, dm: cash ? 0 : x.montant || 0, ok: !att, att });
+      if (cash) p.solde += x.montant || 0;
     });
     cs.data = Object.values(P).sort((a, b) => b.solde - a.solde); cs.raw = { cm, rems, dts }; cs.err = '';
     v86Load(cm); // v86 : crypto chez MOUSSE
@@ -4247,7 +4364,7 @@ async function detteSweep() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 96;
+const APP_V = 97;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
@@ -4327,7 +4444,7 @@ function filCalc(mid) {
     if (r.vers === mid && r.statut === 'recue') ev.push({ t, m: r.montant || 0, src: r.de, nom: r.deNom || nomDe(r.de) });
     if (r.de === mid && (r.statut === 'recue' || (r.statut === 'attente' && r.vers === 'proprietaire'))) ev.push({ t, out: r.montant || 0, r });
   });
-  (R.dts || []).forEach((x) => { if (x.responsable === mid && x.statut === 'reglee' && x.regleMode === 'cash' && tsMs(x.regleLe) >= CASH_START.getTime()) ev.push({ t: tsMs(x.regleLe), m: x.montant || 0, src: 'dette' }); });
+  (R.dts || []).forEach((x) => { if (detteHolder(x) === mid && detteCashOn(x) && tsMs(x.regleLe) >= CASH_START.getTime()) ev.push({ t: tsMs(x.regleLe), m: x.montant || 0, src: 'dette' }); });
   ev.sort((a, b) => a.t - b.t);
   const q = [], out = {}; let lastW = 0;
   const take = (amt) => { const parts = []; while (amt > 0.5 && q.length) { const c = q[0], u = Math.min(c.m, amt); parts.push(Object.assign({}, c, { m: u })); c.m -= u; amt -= u; if (c.m <= 0.5) q.shift(); } if (amt > 0.5) parts.push({ src: 'avant', m: amt }); return parts; };
@@ -4554,6 +4671,8 @@ function mnItems() {
     if (isOwner() && siteOn()) out.push({ ic: '🌐', lab: 'Coller une commande (test)', go: () => openSite() }); // v76
     if (document.querySelector('.card.notif')) out.push({ ic: '🔔', lab: 'Notifications', go: () => { const d = mnTabs().find((x) => x.t === 'direct'); if (d) d.b.click(); mnScroll('.card.notif'); } });
   }
+  if (canDette() && me.role !== 'limite') { const att = dt.all.filter((x) => x.statut === 'payee_att').length, tot = dt.all.filter((x) => x.statut === 'ouverte' || x.statut === 'payee_att').reduce((a, x) => a + (x.montant || 0), 0);
+    out.push({ sec: 'Dettes' }, { ic: '📒', lab: 'Dettes' + (tot ? ' · ' + money(tot) : ''), n: isOwner() ? att : 0, go: () => openDettes() }); } // v97
   { const n92 = v92Count(); out.push({ sec: 'Argent · dépenses' }, { ic: '🧾', lab: v92Appr() ? 'Dépenses' + (v92.att.length ? ' à approuver' : '') : 'Dépenses', n: n92, go: () => openDep() }); // v92
     out.push({ ic: '🧮', lab: v92Appr() ? 'Maths' : 'Mes maths', go: () => openMaths() }); }
   if (isOwner() && !(me.role === 'limite')) out.push({ sec: 'Autres équipes' }, { ic: '🍁', lab: 'Ottawa', go: () => { location.href = 'ottawa.html'; } }); // v88 : raccourci, Wayne seulement
@@ -4619,7 +4738,7 @@ function startV72() {
   if (!$('v72Card')) { const d = document.createElement('div'); d.id = 'v72Card'; const r = $('donCard'); if (r && r.parentNode) r.parentNode.insertBefore(d, r); }
   const L = (q, set) => stops.push(onSnapshot(q, (qs) => { const a = []; qs.forEach((d) => a.push(Object.assign({ id: d.id }, d.data()))); set(a); }, (e) => console.warn('v72', e)));
   if (!isOwner() && me.role !== 'complet') {
-    L(query(collection(db, 'commandes'), where('livreur', '==', me.mid)), (a) => { v72.cmds = a; soirLoad(a).then(() => { if (curTab === 'mhist') v72Hist(); }); if (curTab === 'mhist') v72Hist(); });
+    L(query(collection(db, 'commandes'), where('livreur', '==', me.mid)), (a) => { v72.cmds = a; if (curTab === 'mcash') autoRefresh(); soirLoad(a).then(() => { if (curTab === 'mhist') v72Hist(); }); if (curTab === 'mhist') v72Hist(); });
     { const R = { de: [], vers: [] }, up = () => { v72.rems = R.de.concat(R.vers.filter((r) => r.rend)); if (curTab === 'mhist') v72Hist(); }; // v75 : cash donné, dans Mon historique
       L(query(collection(db, 'remises'), where('de', '==', me.mid)), (a) => { R.de = a; up(); });
       L(query(collection(db, 'remises'), where('vers', '==', me.mid)), (a) => { R.vers = a; up(); }); }
@@ -4703,7 +4822,7 @@ function v72Hist() {
   const chip = (k, l) => '<button class="v72chip' + (v72.f === k ? ' on' : '') + '" data-v72f="' + k + '">' + l + '</button>';
   let h = '<div class="card"><div style="display:flex;align-items:center;justify-content:space-between"><button class="btn ghost sm" style="width:auto;margin:0" data-v72d="1"' + (v72.per === 'sem' || v72.day >= 6 ? ' disabled' : '') + '>‹</button><b>' + esc(dLab) + '</b><button class="btn ghost sm" style="width:auto;margin:0" data-v72d="-1"' + (v72.per === 'sem' || v72.day <= 0 ? ' disabled' : '') + '>›</button></div>' +
     '<div class="seg" style="margin:8px 0"><button class="' + (v72.per === 'soir' ? 'on' : '') + '" data-v72p="soir">Soirée</button><button class="' + (v72.per === 'sem' ? 'on' : '') + '" data-v72p="sem">Semaine</button></div>' +
-    '<div style="display:flex;gap:5px;flex-wrap:wrap">' + chip('tout', 'Tout') + chip('cash', '💵 Cash') + chip('emt', '🟡 EMT') + chip('verif', '⚠️ À vérifier') + '</div></div>' +
+    '<div style="display:flex;gap:5px;flex-wrap:wrap">' + chip('tout', 'Tout') + chip('cash', '💵 Cash') + chip('emt', '🟡 EMT') + '</div></div>' +
     '<div class="two" style="grid-template-columns:1fr 1fr 1fr;margin-bottom:10px"><div class="card center" style="margin:0"><b style="font-size:18px">' + list.length + '</b><div class="small">livraisons</div></div><div class="card center" style="margin:0"><b style="font-size:18px;color:#60a5fa">' + money(cash) + '</b><div class="small">cash</div></div><div class="card center" style="margin:0"><b style="font-size:18px">' + money(paie) + '</b><div class="small">ta paye</div></div></div>';
   const remBefore = (t) => { let o = ''; while (rj < rq.length && (t == null || tsMs(rq[rj].le) > t)) o += v75RemLine(rq[rj++], me.mid, true); return o; };
   h += '<div class="card">' + (shown.length || rq.length ? shown.map((c) => remBefore(c._t) + '<div class="v72ln" data-v72c="' + c.id + '"><span class="small" style="width:44px;flex:none">' + v72Hm(c._t) + '</span><div style="flex:1;min-width:0"><b>' + esc(c.client || '') + '</b><div class="small">' + qty(c) + (Number(c.frais) ? ' · +' + money(c.frais) + ' frais' : '') + '</div>' + v72Tags(c) + '</div><div style="text-align:right;font-weight:800">' + v72PayHtml(c) + '</div></div>').join('') + remBefore(null) : '<div class="small">Rien pour cette période.</div>') + '</div>' +
