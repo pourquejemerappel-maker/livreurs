@@ -2443,10 +2443,10 @@ const EM = { map: {}, ok: false, bot: null };
 const ev = { open: false, day: null, data: null, busy: false, n: 8, nx: 6 };
 const emtAtt = (c, p) => { p = p || {}; const mode = c.paieMode || p.mode || 'int', total = p.total || ((c.L || 0) * cfg.prixL + (c.XL || 0) * cfg.prixXL + (c.frais || 0));
   return mode === 'mix' ? (p.interac != null ? p.interac : Math.max(0, total - (c.encaisser || 0))) : (c.extraDe ? (Number(c.encaisser) || total) : total); };
-function emtEtat(ref, m, t) { const x = EM.map[String(ref || '').toUpperCase()];
+function emtEtat(ref, m, t) { if (isPad(ref)) return { k: 'pad' }; const x = EM.map[String(ref || '').toUpperCase()];
   if (x) return x.montant != null && Math.abs(x.montant - m) > 0.5 ? { k: 'diff', x } : { k: 'ok', x };
   return Date.now() - (t || 0) < 3600000 || !EM.ok ? { k: 'att' } : { k: 'pas' }; }
-const EV_PILL = { ok: ['✓ email', '#14532d', '#86efac'], diff: ['⚠️ email', '#78350f', '#fde68a'], pas: ['❌ pas dans l’email', '#7f1d1d', '#fecaca'], att: ['⏳ pas encore lu', '#1f2937', '#d1d5db'] };
+const EV_PILL = { ok: ['✓ email', '#14532d', '#86efac'], diff: ['⚠️ email', '#78350f', '#fde68a'], pas: ['❌ pas dans l’email', '#7f1d1d', '#fecaca'], att: ['⏳ pas encore lu', '#1f2937', '#d1d5db'], pad: ['🧾 terminal', '#374151', '#e5e7eb'] };
 const evPill = (e) => { const P = EV_PILL[e.k]; return '<span style="display:inline-block;border-radius:99px;padding:1px 8px;font-size:12px;font-weight:800;white-space:nowrap;background:' + P[1] + ';color:' + P[2] + '">' + P[0] + (e.k === 'diff' ? ' : ' + money(e.x.montant) : '') + '</span>'; };
 function emtBadge(c) { if (!isOwner() || !c.emtRef) return ''; try { const p = (hs.prv && hs.prv[c.id]) || prive[c.id], e = emtEtat(c.emtRef, emtAtt(c, p), tsMs(c.livreeLe)); return EV_PILL[e.k][0] + (e.k === 'diff' ? ' : ' + money(e.x.montant) : ''); } catch (e) { return ''; } }
 function openEv() { ev.open = true; ev.day = ev.day || new Date(soirStart().getTime() - (Date.now() - soirStart().getTime() < 6 * 3600000 ? 86400000 : 0)); ev.data = null; ev.n = 8; ev.nx = 6; evLoad(); }
@@ -2479,13 +2479,14 @@ function evDraw() {
   else {
     const E = ev.data.items.map((x) => Object.assign({ e: emtEtat(x.ref, x.m, x.t) }, x)), n = (k) => E.filter((x) => x.e.k === k).length;
     h += '<div class="card center"><div class="small">Nuit du ' + esc(lab) + ' · ' + E.length + ' EMT entrés dans l’app</div><div style="display:flex;justify-content:space-around;margin-top:8px">' +
-      [['ok', '✓ trouvés', '#86efac'], ['diff', '⚠️ montant', '#fde68a'], ['pas', '❌ pas trouvés', '#fca5a5']].map((z) => '<div><b style="font-size:26px;color:' + z[2] + '">' + n(z[0]) + '</b><div class="small">' + z[1] + '</div></div>').join('') + '</div>' +
+      [['ok', '✓ trouvés', '#86efac'], ['diff', '⚠️ montant', '#fde68a'], ['pas', '❌ pas trouvés', '#fca5a5']].concat(n('pad') ? [['pad', '🧾 terminal', '#e5e7eb']] : []).map((z) => '<div><b style="font-size:26px;color:' + z[2] + '">' + n(z[0]) + '</b><div class="small">' + z[1] + '</div></div>').join('') + '</div>' +
       (n('att') ? '<div class="small">' + n('att') + ' ⏳ pas encore lu' + (n('att') > 1 ? 's' : '') + '</div>' : '') +
       '<div class="small" style="margin-top:6px">' + (bot ? 'dernière lecture des emails : ' + new Date(bot).toLocaleString('fr-CA', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '⚠️ le robot Gmail n’a encore rien envoyé') + '</div></div>';
     const row = (x) => '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line)"><span><b>' + esc(x.cl) + ' · ' + money(x.m) + '</b><br><span class="small">' + (x.liv ? '🛵 ' + esc(x.liv) + ' · ' : '') + 'réf. ' + esc(x.ref) + (x.e.x && x.e.x.de ? ' · de ' + esc(x.e.x.de) : '') + (x.par ? ' · entré par ' + esc(x.par) : '') + ' · ' + new Date(x.t).toLocaleTimeString('fr-CA', { hour: '2-digit', minute: '2-digit' }) + '</span></span>' + evPill(x.e) + '</div>';
     const bad = E.filter((x) => x.e.k === 'pas' || x.e.k === 'diff'), good = E.filter((x) => x.e.k === 'ok' || x.e.k === 'att');
     h += '<div class="card"><div class="label">À regarder</div>' + (bad.length ? bad.map(row).join('') : '<div class="small">Rien à regarder ✓</div>') + '</div>';
     if (ev.data.unk.length) h += '<div class="card"><div class="label">Reçus dans l’email mais pas dans l’app</div>' + ev.data.unk.map((x) => '<div style="display:flex;justify-content:space-between;gap:8px;padding:10px 0;border-bottom:1px solid var(--line)"><span><b>' + (x.montant != null ? money(x.montant) : '?') + '</b><br><span class="small">réf. ' + esc(x.ref || x.k) + (x.de ? ' · de ' + esc(x.de) : '') + ' · ' + new Date(tsMs(x.recuLe)).toLocaleTimeString('fr-CA', { hour: '2-digit', minute: '2-digit' }) + '</span></span></div>').join('') + '</div>';
+    const pads = E.filter((x) => x.e.k === 'pad'); if (pads.length) h += '<div class="card"><div class="label">🧾 Terminal (PAD) — à vérifier toi-même</div>' + pads.map(row).join('') + '</div>';
     h += '<div class="card"><div class="label">✓ Trouvés dans l’email</div>' + (good.length ? good.slice(0, ev.n).map(row).join('') : '<div class="small">Aucun.</div>') + (good.length > ev.n ? '<button class="btn ghost" id="evMore" style="margin-top:10px;border-style:dashed">＋ ' + (good.length - ev.n) + ' autres</button>' : '') + '</div>';
   }
   o.innerHTML = h + '</div>';
@@ -3998,6 +3999,8 @@ function nrKind(c) { const m = c.paieMode || (nr.prv[c.id] || {}).mode; return m
 const normRef = (t) => String(t || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 async function refCheck(R) {
   if (R.length < 6 || R.length > 40) return 'Colle le numéro de référence de l’EMT (6 à 40 lettres ou chiffres).';
+  // v100 : PAD… = payé au terminal. Réservé à Wayne et MOUSSE ; peut se répéter (pas de contrôle « déjà utilisé »).
+  if (isPad(R)) return isOwner() || me.role === 'complet' ? '' : '🧾 « PAD » (terminal) : réservé à MOUSSE et ' + OWNER + '.';
   try { const s = await getDoc(doc(db, 'emtRefs', R)); if (s.exists()) { const d = s.data(), t = tsMs(d.le);
     // v96 : la référence d'une commande annulée (ou qui ne porte plus ce numéro) peut resservir.
     let libre = false; try { const cs = d.cmd ? await getDoc(doc(db, 'commandes', d.cmd)) : null; libre = !!cs && cs.exists() && (cs.data().statut === 'annulee' || (!!cs.data().emtRef && cs.data().emtRef !== R)); } catch (e) {}
@@ -4005,7 +4008,8 @@ async function refCheck(R) {
     return '⛔ Ce numéro est déjà utilisé : ' + (d.client || '?') + (d.livreurNom ? ' · ' + d.livreurNom : '') + (t ? ' · ' + new Date(t).toLocaleDateString('fr-CA', { weekday: 'short', day: 'numeric', month: 'short' }) + ' ' + hm(t) : '') + (d.parNom ? ' (confirmé par ' + d.parNom + ')' : '') + '. Vérifie : c’est sûrement un autre EMT.'; } } catch (e) {}
   return '';
 }
-function refSet(b, R, c) { b.set(doc(db, 'emtRefs', R), { cmd: c.id, client: String(c.client || 'Client').slice(0, 60), livreur: c.livreur || '', livreurNom: String(c.livreurNom || '').slice(0, 60), par: myMid(), parNom: String(me.nom || OWNER).slice(0, 60), le: serverTimestamp() }); }
+const isPad = (r) => /^PAD/i.test(String(r || ''));
+function refSet(b, R, c) { if (isPad(R)) return; b.set(doc(db, 'emtRefs', R), { cmd: c.id, client: String(c.client || 'Client').slice(0, 60), livreur: c.livreur || '', livreurNom: String(c.livreurNom || '').slice(0, 60), par: myMid(), parNom: String(me.nom || OWNER).slice(0, 60), le: serverTimestamp() }); }
 function refInput(id, val, extra) { return '<div class="small" style="margin-top:6px"><b style="color:var(--text)">N° de référence de l’EMT</b> (obligatoire)</div><div class="crow" style="margin:4px 0"><input id="' + id + '" ' + (extra || '') + ' value="' + esc(val || '') + '" placeholder="Ex. CA7K2QM9XP" autocapitalize="characters" autocomplete="off" spellcheck="false" style="font-family:ui-monospace,Menlo,monospace;letter-spacing:.03em"><button class="btn sm ghost" type="button" data-paste="' + id + '" style="width:auto;white-space:nowrap">📋 Coller</button></div><div class="small">Dans le courriel de l’EMT : copie le numéro de référence.</div>'; }
 document.addEventListener('click', async (e) => {
   const b = e.target.closest && e.target.closest('[data-paste]'); if (!b) return;
@@ -4430,7 +4434,7 @@ async function detteSweep() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 99;
+const APP_V = 100;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
