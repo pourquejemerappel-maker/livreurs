@@ -777,7 +777,7 @@ function startOrders() {
   if (delivers() && me.uber) stops.push(onSnapshot(doc(db, 'reglages', me.mid), (s) => { myReg = s.exists() ? s.data() : {}; renderSoiree(); }, () => {}));
   if (delivers()) {
     stops.push(onSnapshot(query(collection(db, 'commandes'), where('livreur', '==', me.mid), where('statut', 'in', ['assignee', 'ici'])), (qs) => {
-      myCmds = []; qs.forEach((d) => myCmds.push(Object.assign({ id: d.id }, d.data()))); myCmds.sort((a, b) => a.ordre - b.ordre); renderSoiree(); try { siteWatch('m', myCmds); } catch (e) {}
+      myCmds = []; qs.forEach((d) => myCmds.push(Object.assign({ id: d.id }, d.data()))); myCmds.sort((a, b) => a.ordre - b.ordre); renderSoiree(); try { siteWatch('m', myCmds); } catch (e) {} try { v72Alerts(); } catch (e) {}
     }, (e) => console.warn(e)));
     // v40 : commandes ajoutées et changements vers cash à approuver
     stops.push(onSnapshot(query(collection(db, 'commandes'), where('livreur', '==', me.mid), where('aValider', '==', true)), (qs) => {
@@ -841,14 +841,15 @@ const lateTag = (m) => (m < 0 ? '<span class="small" style="color:var(--cash)">�
 
 // ---------- Prix et paiement ----------
 const totalOf = (o) => (o.L || 0) * cfg.prixL + (o.XL || 0) * cfg.prixXL + (o.frais || 0);
-function payTag(c) {
+function payTag(c) { const p0 = prive[c.id] || {}; return payTag0(c) + (p0.padPart ? '<span class="pay p-int" style="background:#374151;color:#e5e7eb">🧾 PAD ' + p0.padPart + ' $' + (c.padRef ? ' · ' + esc(c.padRef) : '') + '</span>' : ''); }
+function payTag0(c) {
   const p = prive[c.id] || {};
   if (c.bloque) return '<span class="pay p-no">' + (p.mode === 'mix3' ? (p.cash ? p.cash + ' $ cash + ' : '') + 'EMT + crypto pas reçus' : p.mode === 'mix' ? p.cash + ' $ cash + EMT pas reçu' : p.mode === 'mixc' ? p.cash + ' $ cash + crypto pas reçu' : p.mode === 'cry' ? 'Crypto pas reçu' : 'EMT pas reçu') + '</span>';
   if (p.mode === 'mix3') return (p.cash ? '<span class="pay p-cash">' + p.cash + ' $ cash</span>' : '') + '<span class="pay p-int">+ EMT ' + (p.interac || 0) + ' $</span><span class="pay p-int" style="background:#3b2350;color:#c4b5fd">+ crypto ' + (p.cryPart || 0) + ' $ reçus</span>'; // v101
   if (p.mode === 'mixc') return '<span class="pay p-cash">' + p.cash + ' $ cash</span><span class="pay p-int" style="background:#3b2350;color:#c4b5fd">+ crypto reçu' + (c.crypto ? ' · ' + esc(c.crypto) : '') + '</span>';
   if (p.mode === 'cry') return '<span class="pay p-int" style="background:#3b2350;color:#c4b5fd">🟣 Crypto reçu' + (c.crypto ? ' · ' + esc(c.crypto) : '') + '</span>';
   if (p.mode === 'mix') return '<span class="pay p-cash">' + p.cash + ' $ cash</span><span class="pay p-int">+ EMT reçu</span>';
-  if (p.mode === 'int') return '<span class="pay p-int">EMT reçu</span>';
+  if (p.mode === 'int') return p.padPart && p.padPart >= (p.total || 0) ? '' : '<span class="pay p-int">EMT reçu</span>';
   return '<span class="pay p-cash">Cash ' + (c.encaisser || 0) + ' $</span>';
 }
 
@@ -858,11 +859,11 @@ const nf = { timer: null, seq: 0, sugs: [] };
 function newOrder() { NF = { client: '', tel: '', q: '', pick: null, L: 1, XL: 0, frais: 0, meth: 'cash', recu: false, cashPart: 0, note: '', plus: false, more: false, opts: null, busy: false, payTxt: '', refs: [''], rab: null, rabOpen: false }; nfSync(NF); renderNew(); }
 // ---------- v101 : paiement en mots-clés ----------
 // Ce qui dépasse le prix = frais du livreur (sa paye) ; il manque → bloqué, ou 🏷️ rabais (combien + pourquoi, pris sur la part de Wayne).
-const NF_KEY = (w) => (/^(emt|imt|interac|int|virement|etransfer|e-transfer)$/.test(w) ? 'emt' : /^(crypto|cryptos|btc|eth|usdt|usdc|bitcoin)$/.test(w) ? 'cry' : /^(cash|comptant|cache|cach|cashe)$/.test(w) ? 'cash' : null);
+const NF_KEY = (w) => (/^(pad|terminal)$/.test(w) ? 'pad' : /^(emt|imt|interac|int|virement|etransfer|e-transfer)$/.test(w) ? 'emt' : /^(crypto|cryptos|btc|eth|usdt|usdc|bitcoin)$/.test(w) ? 'cry' : /^(cash|comptant|cache|cach|cashe)$/.test(w) ? 'cash' : null);
 function nfParse(f) {
   const txt = String(f.payTxt || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
   const base = f.base != null ? f.base : (f.L || 0) * cfg.prixL + (f.XL || 0) * cfg.prixXL, rab = f.rab ? f.rab.m : 0, need = Math.max(0, base - rab);
-  const r = { cash: 0, emt: 0, cry: 0, recu: false, base, rab, need, sum: 0, frais: 0, manque: 0, mode: '', err: '', ok: false, empty: !txt.trim() };
+  const r = { cash: 0, emt: 0, cry: 0, pad: 0, recu: false, base, rab, need, sum: 0, frais: 0, manque: 0, mode: '', err: '', ok: false, empty: !txt.trim() };
   if (r.empty) { r.err = 'Écris comment le client paie (ex. 150 cash).'; return r; }
   const toks = txt.replace(/\$/g, ' ').replace(/[,+;:/]/g, ' ').split(/\s+/).filter(Boolean), bad = [];
   let num = null, rest = null;
@@ -879,15 +880,37 @@ function nfParse(f) {
   }
   if (bad.length) { r.err = '❓ « ' + bad.join(' ') + ' » pas compris · mots reconnus : cash, emt, crypto, reçu, reste'; return r; }
   if (num != null) { r.err = 'Le ' + num + ' $, c’est cash, emt ou crypto ?'; return r; }
-  if (rest) r[rest] += Math.max(0, need - (r.cash + r.emt + r.cry));
-  r.sum = r.cash + r.emt + r.cry;
-  r.mode = r.emt && r.cry ? 'mix3' : r.cash ? (r.emt ? 'mix' : r.cry ? 'mixc' : 'cash') : r.emt ? 'int' : r.cry ? 'cry' : ''; // v101 : mix3 = (cash +) EMT + crypto
+  if (rest) r[rest] += Math.max(0, need - (r.cash + r.emt + r.cry + r.pad));
+  r.sum = r.cash + r.emt + r.cry + r.pad;
+  // v103 : PAD (terminal) = payé d'avance, séparé de l'EMT ; réservé à MOUSSE (et Wayne) pour l'instant.
+  if (r.pad && !(isOwner() || me.role === 'complet')) { r.err = '🧾 PAD : réservé à ' + nomDe('mousse') + ' pour l’instant.'; return r; }
+  if (r.pad && !r.emt && !r.cry) r.recu = true;
+  if (r.pad && (r.emt || r.cry) && !r.recu) { r.err = 'Avec un PAD, l’EMT / la crypto doit être déjà reçu : ajoute « reçu ».'; return r; }
+  const E = r.emt + r.pad;
+  r.mode = E && r.cry ? 'mix3' : r.cash ? (E ? 'mix' : r.cry ? 'mixc' : 'cash') : E ? 'int' : r.cry ? 'cry' : ''; // v101 : mix3 = (cash +) EMT + crypto · v103 : PAD compté avec l'EMT (argent chez Wayne), noté à part (padPart)
   if (!r.mode) { r.err = 'Écris un montant (ex. 150 cash).'; return r; }
   if (r.mode === 'cash') r.recu = false;
   r.manque = Math.max(0, need - r.sum); r.frais = Math.max(0, r.sum - need);
   if (r.manque) { r.err = '⚠️ Il manque ' + r.manque + ' $ (' + (f.base != null ? 'total' : 'prix ' + qtyTxt({ L: f.L, XL: f.XL })) + ' = ' + base + ' $' + (rab ? ', rabais ' + rab + ' $' : '') + ')'; return r; }
   if (f.exact && r.frais) { r.err = '⚠️ ' + r.frais + ' $ de trop (total = ' + base + ' $)'; return r; }
   r.ok = true; return r;
+}
+// v103 : n° de réf. PAD = mois (français, 3 lettres) + jour (1–31) + heure (0–23) + minutes (2 chiffres), ex. DEC10454 = 10 déc. 4 h 54, DEC101654 = 16 h 54.
+// Accepté seulement dans les 24 dernières heures (pas dans le futur).
+const PAD_MOIS = { JAN: 0, FEV: 1, FEB: 1, MAR: 2, AVR: 3, APR: 3, MAI: 4, MAY: 4, JUN: 5, JUI: 5, JUL: 6, AOU: 7, AUG: 7, SEP: 8, OCT: 9, NOV: 10, DEC: 11 };
+const PAD_NOM = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+const padNorm = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+function padParse(t, now) {
+  const R = padNorm(t), m = R.match(/^([A-Z]{3})(\d{3,6})$/); now = now || Date.now();
+  if (!m || PAD_MOIS[m[1]] == null) return { ok: false, R, err: '❌ Format : mois + jour + heure + minutes (ex. DEC101654)' };
+  const mo = PAD_MOIS[m[1]], d = m[2], mi = +d.slice(-2), dh = d.slice(0, -2), c = [];
+  if (mi > 59) return { ok: false, R, err: '❌ Minutes impossibles (' + mi + ')' };
+  for (let i = 1; i < dh.length; i++) { const day = +dh.slice(0, i), hr = +dh.slice(i); if (day < 1 || day > 31 || hr > 23 || dh.slice(i).length > 2 || dh.slice(0, i).length > 2) continue;
+    const y0 = new Date(now).getFullYear(); [y0, y0 - 1].forEach((y) => { const x = new Date(y, mo, day, hr, mi); if (x.getMonth() === mo && x.getDate() === day) c.push(x.getTime()); }); }
+  const ok = c.filter((x) => x <= now + 120000 && now - x <= 86400000);
+  if (!ok.length) return { ok: false, R, err: c.some((x) => x > now) ? '❌ Dans le futur' : c.length ? '❌ Plus vieux que 24 h' : '❌ Jour ou heure impossible' };
+  if (ok.length > 1) return { ok: false, R, err: '❌ Ambigu : vérifie le jour et l’heure' };
+  const x = new Date(ok[0]); return { ok: true, R, t: ok[0], txt: x.getDate() + ' ' + PAD_NOM[x.getMonth()] + ' à ' + x.getHours() + ' h ' + String(x.getMinutes()).padStart(2, '0') };
 }
 function nfSync(f) { const r = nfParse(f); f.pay = r; f.frais = r.ok ? r.frais : 0; f.meth = r.mode || 'cash'; f.recu = r.recu; f.cashPart = r.cash; return r; }
 const nfChip = (bg, fg, t) => '<span style="display:inline-block;border-radius:99px;padding:3px 10px;font-size:13px;font-weight:800;margin:0 6px 6px 0;background:' + bg + ';color:' + fg + '">' + t + '</span>';
@@ -896,12 +919,15 @@ function nfPayHtml(f) {
   if (r.cash) h += nfChip('#1e3a5f', '#93c5fd', '💵 ' + r.cash + ' $ cash');
   if (r.emt) h += nfChip('#4a3b12', '#fde68a', '📲 ' + r.emt + ' $ EMT · ' + (r.recu ? '✓ reçu' : '⏳ à recevoir'));
   if (r.cry) h += nfChip('#3b2350', '#c4b5fd', '🟣 ' + r.cry + ' $ crypto · ' + (r.recu ? '✓ reçu' : '⏳ à recevoir'));
+  if (r.pad) h += nfChip('#374151', '#e5e7eb', '🧾 ' + r.pad + ' $ PAD (terminal)');
   if (f.rab) h += '<span style="display:inline-block;border-radius:99px;padding:3px 10px;font-size:13px;font-weight:800;margin:0 6px 6px 0;background:#3a1d0b;color:#fdba74">🏷️ Rabais ' + f.rab.m + ' $ · ' + esc(f.rab.r) + ' <a href="#" id="nfRabX" style="color:#f87171;text-decoration:none;margin-left:4px">✕</a></span>';
   h += '</div>';
   if (r.ok && r.emt && r.recu) {
     h += '<div class="small" style="margin-top:4px"><b style="color:var(--text)">N° de réf. de l’EMT</b> (obligatoire)</div>' + (f.refs || ['']).map((v, i) => '<div class="crow" style="margin:4px 0"><input data-nfref="' + i + '" id="nfRef' + i + '" value="' + esc(v || '') + '" placeholder="Ex. CA7K2QM9XP" autocapitalize="characters" autocomplete="off" spellcheck="false" style="font-family:ui-monospace,Menlo,monospace;letter-spacing:.03em"><button class="btn sm ghost" type="button" data-paste="nfRef' + i + '" style="width:auto;white-space:nowrap">📋</button>' + (i ? '<button class="btn sm ghost" type="button" data-nfrefx="' + i + '" style="width:auto;color:#f87171">✕</button>' : '') + '</div>').join('') +
       '<button class="btn ghost sm" type="button" id="nfRefAdd" style="border-style:dashed;margin-bottom:6px">＋ Un autre n° de réf.</button>';
   }
+  if (r.ok && r.pad) { const pv = padParse(f.padRef || '');
+    h += '<div class="small" style="margin-top:4px"><b style="color:var(--text)">N° de réf. PAD</b> (mois · jour · heure · minutes, ex. DEC101654)</div><input id="nfPad" value="' + esc(f.padRef || '') + '" placeholder="DEC101654" autocapitalize="characters" autocomplete="off" spellcheck="false" style="font-family:ui-monospace,Menlo,monospace"><div class="small" id="nfPadV" style="font-weight:700;color:' + (pv.ok ? 'var(--cash)' : 'var(--danger)') + '">' + (f.padRef ? esc(pv.ok ? '✓ ' + pv.txt : pv.err) : '') + '</div>'; }
   if (f.rabOpen) {
     h += '<div class="card" style="border:2px solid #fb923c;margin:8px 0;padding:12px"><b style="font-size:16px">🏷️ Rabais</b><div class="small" style="margin-top:6px">Combien ?</div><input id="nfRabM" type="text" inputmode="numeric" value="' + esc(String(f.rabM != null ? f.rabM : r.manque || '')) + '" style="font-size:20px;font-weight:800">' +
       '<div class="small">Pourquoi ? (obligatoire)</div><input id="nfRabR" value="' + esc(f.rabR || '') + '" placeholder="ex. Client fidèle">' +
@@ -917,6 +943,7 @@ function nfPayDraw(f) { nfSync(f); const v = $('nfPayV'); if (v) { v.innerHTML =
 function nfPayBind(f) {
   const v = $('nfPayV'); if (!v) return;
   v.querySelectorAll('[data-nfref]').forEach((el) => { el.oninput = () => { f.refs[+el.dataset.nfref] = el.value; }; });
+  if ($('nfPad')) $('nfPad').oninput = (e) => { f.padRef = e.target.value; const pv = padParse(f.padRef), o = $('nfPadV'); if (o) { o.textContent = f.padRef ? (pv.ok ? '✓ ' + pv.txt : pv.err) : ''; o.style.color = pv.ok ? 'var(--cash)' : 'var(--danger)'; } };
   v.querySelectorAll('[data-nfrefx]').forEach((el) => { el.onclick = () => { f.refs.splice(+el.dataset.nfrefx, 1); nfPayDraw(f); }; });
   if ($('nfRefAdd')) $('nfRefAdd').onclick = () => { f.refs.push(''); nfPayDraw(f); const x = $('nfRef' + (f.refs.length - 1)); if (x) x.focus(); };
   if ($('nfRabOpen')) $('nfRabOpen').onclick = () => { f.rabOpen = true; f.rabM = null; f.rabR = ''; nfPayDraw(f); };
@@ -1112,11 +1139,14 @@ async function saveOrder(opt) {
       if (new Set(R).size !== R.length) { f.busy = false; return ($('nfErr').textContent = 'Le même n° de réf. est écrit 2 fois.'); }
       for (const x of R) { const bad = await refCheck(x); if (bad) { f.busy = false; return ($('nfErr').textContent = bad); } }
     }
+    let PR = '';
+    if (P.pad) { const pv = padParse(f.padRef || ''); if (!pv.ok) { f.busy = false; return ($('nfErr').textContent = 'N° de réf. PAD : ' + pv.err.replace('❌ ', '')); } PR = pv.R; const bad = await refCheck(PR); if (bad) { f.busy = false; return ($('nfErr').textContent = bad); } }
     const ref = doc(collection(db, 'commandes'));
     const code = newCode();
     const data = { test: isTestName(f.client), suivi: code, client: f.client.trim() || 'Client', tel: f.tel.trim(), adresse: f.q.trim() || 'Pick-up', L: f.L, XL: f.XL, frais: f.frais, note: f.note.trim(),
       encaisser, paye: recu && (mode === 'int' || mode === 'cry'), bloque: !recu, statut: 'attente', livreur: null, retard: 0, creeLe: serverTimestamp(), creePar: myMid(), paieMode: mode };
     if (R.length) { data.emtRef = R[0]; if (R.length > 1) data.emtRefs2 = R.slice(1); }
+    if (PR) data.padRef = PR;
     if (f.rab) Object.assign(data, { rabais: f.rab.m, rabaisRaison: f.rab.r, rabaisPar: me.nom || OWNER });
     if (mode !== 'cash' && recu) Object.assign(data, { confirmePar: myMid(), confirmeNom: me.nom || OWNER, confirmeLe: serverTimestamp() }, coin ? { crypto: coin } : {});
     if (f.pick && f.pick.lat != null) { data.lat = f.pick.lat; data.lon = f.pick.lon; }
@@ -1124,8 +1154,8 @@ async function saveOrder(opt) {
     if (opt) Object.assign(data, await assignFields(opt, data));
     b.set(ref, data);
     b.set(doc(db, 'suivi', code), { actif: true, statut: opt ? 'assignee' : 'attente', eta: opt && !opt.type ? Math.round(opt.arr) : null, luid: opt ? uidOf(opt.mid) : null, prenom: prenom(data.client), le: serverTimestamp() });
-    b.set(doc(db, 'cmdPrive', ref.id), Object.assign({ actif: true, total: tot, mode, cash: encaisser, interac: tot - encaisser, recu, prixL: cfg.prixL, prixXL: cfg.prixXL, le: serverTimestamp() }, mode === 'mixc' ? { interac: 0, cryPart: tot - encaisser } : mode === 'mix3' ? { interac: P.emt, cryPart: P.cry } : {}, f.rab ? { rabais: f.rab.m, rabaisRaison: f.rab.r } : {}));
-    R.forEach((x) => refSet(b, x, { id: ref.id, client: data.client, livreur: data.livreur || '', livreurNom: data.livreurNom || '' }));
+    b.set(doc(db, 'cmdPrive', ref.id), Object.assign({ actif: true, total: tot, mode, cash: encaisser, interac: tot - encaisser, recu, prixL: cfg.prixL, prixXL: cfg.prixXL, le: serverTimestamp() }, mode === 'mixc' ? { interac: 0, cryPart: tot - encaisser } : mode === 'mix3' ? { interac: P.emt + P.pad, cryPart: P.cry } : {}, P.pad ? { padPart: P.pad, padRef: PR } : {}, f.rab ? { rabais: f.rab.m, rabaisRaison: f.rab.r } : {}));
+    R.concat(PR ? [PR] : []).forEach((x) => refSet(b, x, { id: ref.id, client: data.client, livreur: data.livreur || '', livreurNom: data.livreurNom || '' }));
     if (opt) await nextFix(b, opt, data);
     await b.commit();
     if (opt) notifyOrder(ref.id);
@@ -2564,7 +2594,8 @@ async function dtvDecide(x, ok) {
 const EM = { map: {}, ok: false, bot: null };
 const ev = { open: false, day: null, data: null, busy: false, n: 8, nx: 6 };
 const emtAtt = (c, p) => { p = p || {}; const mode = c.paieMode || p.mode || 'int', total = p.total || ((c.L || 0) * cfg.prixL + (c.XL || 0) * cfg.prixXL + (c.frais || 0));
-  return mode === 'mix3' ? (p.interac || 0) : mode === 'mix' ? (p.interac != null ? p.interac : Math.max(0, total - (c.encaisser || 0))) : (c.extraDe ? (Number(c.encaisser) || total) : total); };
+  const pad = Number(p.padPart) || 0; // v103 : la partie PAD n'est pas un EMT
+  return (mode === 'mix3' ? (p.interac || 0) : mode === 'mix' ? (p.interac != null ? p.interac : Math.max(0, total - (c.encaisser || 0))) : (c.extraDe ? (Number(c.encaisser) || total) : total)) - pad; };
 function emtEtat(ref, m, t) { if (isPad(ref)) return { k: 'pad' };
   // v101 : plusieurs n° de réf. (« A + B ») → les montants de l'email sont additionnés.
   const rs = String(ref || '').toUpperCase().split(/\s*\+\s*/).filter(Boolean), xs = rs.map((r) => EM.map[r]);
@@ -2580,10 +2611,10 @@ async function evLoad() {
   ev.busy = true; evDraw();
   const a = new Date(ev.day), b = new Date(a.getTime() + 86400000);
   try {
-    const cs = (await rangeDocs('commandes', 'livreeLe', a, b)).filter((c) => c.statut === 'livree' && !c.test && c.emtRef);
+    const cs = (await rangeDocs('commandes', 'livreeLe', a, b)).filter((c) => c.statut === 'livree' && !c.test && (c.emtRef || c.padRef));
     const pv = {}; await Promise.all(cs.map((c) => getDoc(doc(db, 'cmdPrive', c.id)).then((s2) => { if (s2.exists()) pv[c.id] = s2.data(); }).catch(() => {})));
     const ds = (await rangeDocs('dettes', 'regleLe', a, b)).filter((x) => x.regleRef && (x.statut === 'reglee' || x.statut === 'payee_att'));
-    const items = cs.map((c) => ({ ref: refsOf(c).toUpperCase(), m: emtAtt(c, pv[c.id]), t: tsMs(c.livreeLe), cl: c.client || 'Client', liv: c.livreurNom || nomDe(c.livreur), par: c.confirmeNom || '' }))
+    const items = cs.filter((c) => c.padRef).map((c) => ({ ref: 'PAD ' + c.padRef, m: Number((pv[c.id] || {}).padPart) || 0, t: tsMs(c.livreeLe), cl: c.client || 'Client', liv: c.livreurNom || nomDe(c.livreur), par: c.creeParNom || '' })).concat(cs.filter((c) => c.emtRef).map((c) => ({ ref: refsOf(c).toUpperCase(), m: emtAtt(c, pv[c.id]), t: tsMs(c.livreeLe), cl: c.client || 'Client', liv: c.livreurNom || nomDe(c.livreur), par: c.confirmeNom || '' })))
       .concat(ds.map((x) => ({ ref: String(x.regleRef).toUpperCase(), m: x.montant || 0, t: tsMs(x.regleLe), cl: '📒 ' + (x.client || 'Client'), liv: x.livreurNom || '', par: x.regleParNom || '' })));
     const mine = new Set([].concat(...items.map((x) => x.ref.split(' + '))));
     const extra = Object.keys(EM.map).map((k) => Object.assign({ k }, EM.map[k])).filter((x) => { const t = tsMs(x.recuLe); return t >= a.getTime() && t < b.getTime() && !mine.has(x.k); });
@@ -2709,7 +2740,7 @@ function renderFocus() {
     h += confLine(c) + (c.paieModLe ? '<div class="small">✏️ paiement changé par ' + esc(dispName(c.paieModNom || '')) + '</div>' : '');
     if (!c.demandePaie) h += lp.id === c.id ? lpBox(c) : fBtn('chpay', '💳 Changer le paiement');
     h += (c.bloque && !c.demandePaie ? (cry.id === c.id ? cryBox() : er.id === c.id ? refBox() : fBtn('paid', '✓ ' + payWord(c) + ' reçu', 'ok')) : '') +
-      '<div class="two">' + fBtn('msg', '💬 Client') + (canDette() && !c.dette && !c.demandePaie ? fBtn('dette', '📒 Dette') : '') + '</div>' +
+      (md.id === c.id ? mdHtml(c) : '') + '<div class="two">' + fBtn('mdOpen', '✏️ Modifier') + (canDette() && !c.dette && !c.demandePaie ? fBtn('dette', '📒 Dette') : '') + '</div>' + // v103 : « 💬 Client » remplacé par « ✏️ Modifier »
       (fx.client ? msgBox(c, plan[0]) : '') + (dt.disp && dt.disp.id === c.id ? detteDispForm(c) : '') +
       '<div class="two">' + fBtn('unassign', fx.ask === 'unassign' ? 'Confirmer : retirer' : 'Retirer') + fBtn('cancel', fx.ask === 'cancel' ? 'Sûr ? Appuie encore pour supprimer' : '🗑 Supprimer la commande', 'red') + '</div>' +
       (nx ? '<div class="small" style="margin-top:12px">Ensuite pour ' + esc(c.livreurNom || '') + ' : ' + esc(nx.client) + ' · ~' + hm(plan[1]) + '</div>' : '');
@@ -2828,6 +2859,7 @@ async function focusAct(c, a) {
   if (a === 'dpOk' && c.demandePaie && (c.demandePaie.mode === 'cry' || c.demandePaie.mode === 'mixc') && !cry.ok) { cry.id = c.id; cry.kind = 'dpOk'; cry.coin = null; cry.autre = ''; cry.err = ''; return renderFocus(); }
   if (a === 'dpOk' || a === 'dpNo') { try { await paieOk(c, a === 'dpOk'); } catch (e) { if ($('fxErr')) $('fxErr').textContent = msg(e); } return renderFocus(); }
   if (a === 'msg') { fx.client = !fx.client; return renderFocus(); }
+  if (a.startsWith('md')) return mdAct(c, a); // v103
   if (a === 'dette') { dt.disp = dt.disp ? null : { id: c.id, resp: c.livreur || myMid(), note: '' }; return renderFocus(); }
   if ((a === 'cancel' || a === 'unassign') && fx.ask !== a) { fx.ask = a; return renderFocus(); }
   fx.ask = null;
@@ -3814,12 +3846,13 @@ function payOf(c) {
   // v37 : « paie plus tard » (dette) — pas encaissé : on le montre à part, il ne compte pas dans les totaux
   if (c.dette) return { cash, int: 0, cry: 0, coin: '', dette: Math.max(0, (mode === 'cash' ? (c.encaisser || total) : total) - cash) };
   if (c.nonRecu) return { cash, int: 0, cry: 0, coin: c.crypto || p.crypto || '', no: int + cryv, noKind: cryv ? 'cry' : 'int' }; // v41
-  return { cash, int, cry: cryv, coin: c.crypto || p.crypto || '', carte: !!(c.carte || p.carte) }; // v87 : carte (Stripe, site) = prépayé, affiché 💳
+  return { cash, int, cry: cryv, coin: c.crypto || p.crypto || '', carte: !!(c.carte || p.carte), pad: Math.min(int, Number(p.padPart) || 0) }; // v87 · v103 : pad = partie PAD comprise dans int : carte (Stripe, site) = prépayé, affiché 💳
 }
 function payHtml(q) {
   const parts = [];
   if (q.cash) parts.push('<span style="color:' + PCOL.cash + '">🔵 ' + money(q.cash) + '</span>');
-  if (q.int) parts.push('<span style="color:' + PCOL.int + '">' + (q.carte ? '💳 ' + money(q.int) + ' carte' : '🟡 ' + money(q.int)) + '</span>');
+  if (q.int - (q.pad || 0)) parts.push('<span style="color:' + PCOL.int + '">' + (q.carte ? '💳 ' + money(q.int) + ' carte' : '🟡 ' + money(q.int - (q.pad || 0))) + '</span>');
+  if (q.pad) parts.push('<span style="color:#e5e7eb">🧾 ' + money(q.pad) + ' PAD</span>'); // v103
   if (q.cry) parts.push('<span style="color:' + PCOL.cry + '">🟣 ' + money(q.cry) + (q.coin ? ' ' + esc(q.coin) : '') + '</span>');
   if (q.no) parts.push('<span style="color:#f87171">🔴 ' + money(q.no) + ' ' + (q.noKind === 'cry' ? 'crypto' : 'EMT') + ' pas reçu</span>');
   if (q.dette) parts.push('<span style="color:#f87171">📒 ' + money(q.dette) + ' dette</span>');
@@ -3912,6 +3945,73 @@ function bindPayEdit(C, run) {
 // Le livreur voit tout de suite sa commande changer (bloquée si pas reçu) et reçoit une notification.
 const lp = { id: null, mode: 'cash', cash: 0, rest: 'int', coin: null, autre: '', recu: false, err: '' };
 function lpTotal(c) { const p = prive[c.id] || {}; return p.total || ((c.L || 0) * cfg.prixL + (c.XL || 0) * cfg.prixXL + (c.frais || 0)); }
+// =====================================================================
+// v103 : ✏️ Modifier une livraison en cours (dispatch) — L/XL + paiement (mêmes mots-clés que la nouvelle commande).
+//        S'applique tout de suite ; le livreur reçoit une notification + une carte « Commande changée ». Bloqué si pas assez de stock sur lui.
+// =====================================================================
+const md = { id: null, L: 0, XL: 0, payTxt: '', refs: [''], padRef: '', err: '', busy: false };
+function mdTxtOf(c) { const q = payOf(c), t = []; if (q.cash || (c.encaisser || 0) > 0) t.push((c.encaisser || q.cash) + ' cash'); const e = (q.int || 0) - (q.pad || 0); if (e) t.push(e + ' emt'); if (q.pad) t.push(q.pad + ' pad'); if (q.cry) t.push(q.cry + ' crypto'); if ((e || q.cry) && !c.bloque) t.push('recu'); return t.join(' ') || (c.encaisser || 0) + ' cash'; }
+function mdParse(c) { return nfParse({ payTxt: md.payTxt, L: md.L, XL: md.XL, rab: null }); }
+function mdStock(c) { const s0 = st(c.livreur); return (md.L > (s0.L || 0) || md.XL > (s0.XL || 0)) ? '⛔ ' + (c.livreurNom || nomDe(c.livreur)) + ' n’a que ' + (s0.L || 0) + ' L · ' + (s0.XL || 0) + ' XL sur lui' : ''; }
+function mdStatus(c) {
+  const r = mdParse(c), sk = mdStock(c); let h = '<div style="margin:6px 0 2px">';
+  if (r.cash) h += nfChip('#1e3a5f', '#93c5fd', '💵 ' + r.cash + ' $ cash');
+  if (r.emt) h += nfChip('#4a3b12', '#fde68a', '📲 ' + r.emt + ' $ EMT · ' + (r.recu ? '✓ reçu' : '⏳ à recevoir'));
+  if (r.pad) h += nfChip('#374151', '#e5e7eb', '🧾 ' + r.pad + ' $ PAD');
+  if (r.cry) h += nfChip('#3b2350', '#c4b5fd', '🟣 ' + r.cry + ' $ crypto · ' + (r.recu ? '✓ reçu' : '⏳ à recevoir'));
+  h += '</div>';
+  const oldR = String(c.emtRef || ''), oldP = String(c.padRef || '');
+  if (r.ok && r.emt && r.recu && !oldR) h += '<div class="small"><b style="color:var(--text)">N° de réf. de l’EMT</b></div>' + md.refs.map((v, i) => '<input data-mdref="' + i + '" value="' + esc(v || '') + '" placeholder="Ex. CA7K2QM9XP" autocapitalize="characters" autocomplete="off" spellcheck="false" style="font-family:ui-monospace,Menlo,monospace;margin:3px 0">').join('') + '<button class="btn ghost sm" type="button" data-fa="mdRefAdd" style="border-style:dashed">＋ Un autre n° de réf.</button>';
+  if (r.ok && r.pad && !oldP) { const pv = padParse(md.padRef); h += '<div class="small"><b style="color:var(--text)">N° de réf. PAD</b> (ex. DEC101654)</div><input id="mdPad" value="' + esc(md.padRef) + '" placeholder="DEC101654" autocapitalize="characters" autocomplete="off" spellcheck="false" style="font-family:ui-monospace,Menlo,monospace"><div class="small" id="mdPadV" style="color:' + (pv.ok ? 'var(--cash)' : 'var(--danger)') + '">' + (md.padRef ? esc(pv.ok ? '✓ ' + pv.txt : pv.err) : '') + '</div>'; }
+  h += r.ok ? '<div class="small" style="color:var(--cash);font-weight:700">✓ ' + r.sum + ' $ = prix ' + qtyTxt({ L: md.L, XL: md.XL }) + (r.frais ? ' · 🚗 +' + r.frais + ' $ de frais pour le livreur' : '') + '</div>' : (r.empty ? '' : '<div class="small" style="color:var(--danger);font-weight:700">' + esc(r.err) + '</div>');
+  if (sk) h += '<div class="small" style="color:var(--danger);font-weight:700;margin-top:4px">' + esc(sk) + '</div>';
+  else if (c.livreur) h += '<div class="small" style="margin-top:4px">' + esc(c.livreurNom || nomDe(c.livreur)) + ' a ' + (st(c.livreur).L || 0) + ' L · ' + (st(c.livreur).XL || 0) + ' XL sur lui ✓</div>';
+  return h;
+}
+function mdHtml(c) {
+  return '<div class="msgc" style="margin:8px 0;border:2px solid #60a5fa"><div style="font-weight:800">✏️ Modifier · ' + esc(c.client || '') + '</div>' +
+    '<div class="step" style="margin:6px 0">L <button data-fa="mdL-">−</button><b style="min-width:22px;text-align:center;display:inline-block">' + md.L + '</b><button data-fa="mdL+">+</button> &nbsp; XL <button data-fa="mdX-">−</button><b style="min-width:22px;text-align:center;display:inline-block">' + md.XL + '</b><button data-fa="mdX+">+</button></div>' +
+    '<div class="small">Comment le client paie ?</div><input id="mdPayTxt" value="' + esc(md.payTxt) + '" autocomplete="off" autocapitalize="off" spellcheck="false" style="font-size:18px;font-weight:800"><div id="mdV">' + mdStatus(c) + '</div>' +
+    '<div class="err">' + esc(md.err) + '</div><div class="two"><button class="btn ghost" data-fa="mdX">Annuler</button><button class="btn ok" data-fa="mdGo"' + (md.busy ? ' disabled' : '') + '>Enregistrer</button></div></div>';
+}
+function mdBind(c) {
+  const v = $('mdV'); if (!v || !c) return;
+  if ($('mdPayTxt')) $('mdPayTxt').oninput = (e) => { md.payTxt = e.target.value; v.innerHTML = mdStatus(c); mdBind(c); };
+  v.querySelectorAll('[data-mdref]').forEach((el) => { el.oninput = () => { md.refs[+el.dataset.mdref] = el.value; }; });
+  if ($('mdPad')) $('mdPad').oninput = (e) => { md.padRef = e.target.value; const pv = padParse(md.padRef), o = $('mdPadV'); if (o) { o.textContent = md.padRef ? (pv.ok ? '✓ ' + pv.txt : pv.err) : ''; o.style.color = pv.ok ? 'var(--cash)' : 'var(--danger)'; } };
+  v.querySelectorAll('[data-fa="mdRefAdd"]').forEach((el) => { el.onclick = (ev) => { ev.stopPropagation(); md.refs.push(''); v.innerHTML = mdStatus(c); mdBind(c); }; });
+}
+async function mdAct(c, a) {
+  if (a === 'mdOpen') { if (md.id === c.id) { md.id = null; return renderFocus(); } Object.assign(md, { id: c.id, L: c.L || 0, XL: c.XL || 0, payTxt: mdTxtOf(c), refs: [''], padRef: '', err: '', busy: false }); return renderFocus(); }
+  if (a === 'mdX') { md.id = null; return renderFocus(); }
+  if (a === 'mdRefAdd') { md.refs.push(''); return renderFocus(); }
+  if (/^md[LX][+-]$/.test(a)) { const k = a[2] === 'L' ? 'L' : 'XL'; md[k] = Math.max(0, md[k] + (a[3] === '+' ? 1 : -1)); md.err = ''; return renderFocus(); }
+  if (a !== 'mdGo' || md.busy) return;
+  const P = mdParse(c), sk = mdStock(c);
+  if (!(md.L + md.XL > 0)) { md.err = 'Il faut au moins 1 L ou 1 XL.'; return renderFocus(); }
+  if (!P.ok) { md.err = P.err; return renderFocus(); }
+  if (sk) { md.err = sk; return renderFocus(); }
+  const mode = P.mode, recu = mode === 'cash' || P.recu;
+  let R = [], PR = '';
+  if (recu && P.emt && !c.emtRef) { R = md.refs.map(normRef).filter(Boolean); if (!R.length) { md.err = 'Écris le n° de réf. de l’EMT.'; return renderFocus(); }
+    for (const x of R) { const bad = await refCheck(x); if (bad) { md.err = bad; return renderFocus(); } } }
+  if (P.pad && !c.padRef) { const pv = padParse(md.padRef); if (!pv.ok) { md.err = 'N° de réf. PAD : ' + pv.err.replace('❌ ', ''); return renderFocus(); } PR = pv.R; const bad = await refCheck(PR); if (bad) { md.err = bad; return renderFocus(); } }
+  const tot = P.sum, enc = mode === 'cash' ? tot : (mode === 'mix' || mode === 'mixc' || mode === 'mix3') ? P.cash : 0;
+  const avant = qtyTxt(c) + ' · ' + mdTxtOf(c), apres = qtyTxt({ L: md.L, XL: md.XL }) + ' · ' + String(md.payTxt).trim();
+  md.busy = true; renderFocus();
+  try {
+    const b = writeBatch(db);
+    b.update(doc(db, 'commandes', c.id), Object.assign({ L: md.L, XL: md.XL, frais: P.frais, paieMode: mode, encaisser: enc, bloque: !recu, paye: recu && enc === 0, demandePaie: null,
+      paieModPar: myMid(), paieModNom: me.nom || OWNER, paieModLe: serverTimestamp(), modDisp: { avant, apres, par: me.nom || OWNER, le: Date.now() } },
+      recu && mode !== 'cash' ? { confirmePar: myMid(), confirmeNom: me.nom || OWNER, confirmeLe: serverTimestamp() } : {}, R.length ? { emtRef: R[0] } : {}, R.length > 1 ? { emtRefs2: R.slice(1) } : {}, PR ? { padRef: PR } : {}));
+    R.concat(PR ? [PR] : []).forEach((x) => refSet(b, x, c));
+    b.set(doc(db, 'cmdPrive', c.id), Object.assign({ total: tot, mode, cash: enc, interac: mode === 'int' ? tot : mode === 'mix' ? tot - enc : mode === 'mix3' ? P.emt + P.pad : 0, cryPart: mode === 'cry' ? tot : mode === 'mixc' ? tot - enc : mode === 'mix3' ? P.cry : 0, recu, padPart: P.pad || 0 }, PR ? { padRef: PR } : {}), { merge: true });
+    await b.commit();
+    if (c.livreur) notifyMsg(c.livreur, '✏️ Le dispatch a changé ' + (c.client || 'ta commande') + ' : ' + avant + ' → ' + apres);
+    md.id = null; md.err = '';
+  } catch (e) { md.err = msg(e); }
+  md.busy = false; renderFocus();
+}
 function lpBox(c) {
   const tot = lpTotal(c), seg = (list, cur, attr) => '<div class="seg" style="margin:4px 0">' + list.map((x) => '<button ' + attr + '="' + x[0] + '" class="' + (cur === x[0] ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div>';
   const needC = lp.mode === 'cry' || (lp.mode === 'mix' && lp.rest === 'cry');
@@ -3924,6 +4024,7 @@ function lpBox(c) {
 }
 function bindLp() {
   const v = $('focusView'); if (!v) return;
+  try { if (md.id) mdBind(cmds[md.id]); } catch (e) {} // v103
   v.querySelectorAll('[data-lm]').forEach((el) => { el.onclick = () => { lp.mode = el.dataset.lm; lp.err = ''; renderFocus(); }; });
   v.querySelectorAll('[data-lr]').forEach((el) => { el.onclick = () => { lp.rest = el.dataset.lr; renderFocus(); }; });
   v.querySelectorAll('[data-lc]').forEach((el) => { el.onclick = () => { lp.coin = el.dataset.lc; lp.err = ''; renderFocus(); }; });
@@ -3974,6 +4075,7 @@ function addNote(c, nom, who) {
   if (c.chg) h += r('⏳ changement vers ' + payWord2(c.chg.paieMode, c.chg.cashRecu) + ' · ' + nom + ' doit être d’accord', '#fcd34d');
   if (c.vente) h += r('🛒 vente ajoutée par ' + nom);
   if (c.qtyAvant) h += r('✏️ quantité changée par ' + nom + ' (' + esc(qtyTxt(c.qtyAvant)) + ' → ' + esc(qtyTxt(c)) + ')');
+  if (c.padRef) h += r('🧾 PAD réf. <b style="color:var(--text);font-family:ui-monospace,Menlo,monospace">' + esc(c.padRef) + '</b>'); // v103
   if (c.emtRef) h += r('EMT réf. <b style="color:var(--text);font-family:ui-monospace,Menlo,monospace">' + esc(refsOf(c)) + '</b>'); // v63 / v101
   if (c.envoyePar) h += r('envoyé par <b style="color:var(--text)">' + esc(c.envoyePar) + '</b>'); // v47
   if (c.ajoutPar) h += r('➕ ajoutée par ' + esc(dispName(c.ajoutNom || '')) + (c.ajoutRep === 'ok' ? ' · ✓ approuvée par ' + nom : ''));
@@ -4568,7 +4670,7 @@ async function detteSweep() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 102;
+const APP_V = 103;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
@@ -4978,6 +5080,10 @@ function v72Alerts() {
   (v72.chgNon || []).filter((c) => !c.chgVu).forEach((c) => q.push({ ic: '❌', cls: 'no', t: esc(c.livreurNom || 'Le livreur') + ' a refusé ton changement', x: esc(c.client || '') + ' : la commande reste comme avant.',
     b: [['OK', 'bg', null]], done: () => v72Up(doc(db, 'commandes', c.id), { chgVu: true }) }));
   v82Alerts(q); // v82
+  // v103 : commande modifiée par le dispatch → carte chez le livreur (vu gardé sur le téléphone)
+  if (!isDispatcher()) (myCmds || []).filter((c) => c.modDisp && c.modDisp.le && Number(localStorage.getItem('modVu_' + c.id) || 0) < c.modDisp.le).forEach((c) => q.push({ ic: '✏️', cls: 'al', t: 'Commande changée · ' + esc(c.client || ''),
+    x: 'Avant : <b>' + esc(c.modDisp.avant || '') + '</b><br>Maintenant : <b style="color:#86efac">' + esc(c.modDisp.apres || '') + '</b>' + ((c.encaisser || 0) > 0 ? '<br>💵 À ramasser : <b>' + (c.encaisser || 0) + ' $</b>' : '<br>Rien à ramasser en cash') + '<br><span class="small">par ' + esc(c.modDisp.par || 'le dispatch') + '</span>',
+    b: [['OK, vu', 'bg', () => setTimeout(() => { try { v72Alerts(); } catch (e) {} }, 30)]], done: async () => { try { localStorage.setItem('modVu_' + c.id, String(c.modDisp.le)); } catch (e) {} } }));
   let ov = $('v72Al');
   if (!q.length) { if (ov) ov.remove(); return; }
   const a = q[0];
