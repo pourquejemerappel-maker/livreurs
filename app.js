@@ -2437,6 +2437,9 @@ function dtvClose() { dtv.open = false; const o = $('dtvOv'); if (o) o.remove();
 const dtvWhen = (t) => { const d = new Date(tsMs(t)); return d.toLocaleDateString('fr-CA', { weekday: 'short', day: 'numeric', month: 'short' }) + ' · ' + d.toLocaleTimeString('fr-CA', { hour: '2-digit', minute: '2-digit' }); };
 const dtvRaison = (x) => (x.note || (x.cmd && prive[x.cmd] && prive[x.cmd].interac ? 'EMT pas rentré' : '') || 'Dette');
 const dtvHold = (id) => (id === 'proprietaire' ? OWNER : nomDe(id));
+// v102 : 4 façons de payer une dette (cash, EMT, PAD, crypto) + « baisser le montant » (MOUSSE → approuvé par Wayne).
+const dtvPaid = (x) => (x.regleMode === 'cash' ? '💵 cash · chez ' + esc(dtvHold(detteHolder(x))) : x.regleMode === 'pad' ? '🧾 terminal · ' + esc(x.regleRef || '') : x.regleMode === 'cry' ? '🟣 crypto · chez ' + esc(nomDe('mousse')) : '📲 EMT' + (dtvRef(x) ? ' · réf. ' + esc(dtvRef(x)) : ' · réf. pas notée'));
+const dtvPaidS = (y) => (y.regleMode === 'cash' ? '💵 cash' : y.regleMode === 'pad' ? '🧾 PAD ' + esc(y.regleRef || '') : y.regleMode === 'cry' ? '🟣 crypto' : '📲 EMT' + (dtvRef(y) ? ' · réf. ' + esc(dtvRef(y)) : ''));
 function dtvDraw() {
   if (!dtv.open) return;
   let o = $('dtvOv'); if (!o) { o = document.createElement('div'); o.id = 'dtvOv'; o.style.cssText = 'position:fixed;inset:0;z-index:80;background:var(--bg);overflow-y:auto;-webkit-overflow-scrolling:touch'; document.body.appendChild(o); }
@@ -2450,27 +2453,35 @@ function dtvDraw() {
     const c = dtvCmd(x.cmd), jours = Math.floor((Date.now() - tsMs(x.creeLe)) / 86400000);
     h = head('📒 Dette') + '<div style="padding:10px 14px 40px"><div class="card"><b style="font-size:20px">' + esc(x.client || 'Client') + ' · ' + money(x.montant || 0) + '</b>' +
       row('Livreur', '🛵 ' + esc(x.livreurNom || nomDe(x.livreur) || '—')) + row('Créée le', esc(dtvWhen(x.creeLe))) + row('Créée par', esc(x.creeParNom || nomDe(x.creePar) || '—')) + row('Raison', esc(dtvRaison(x))) +
-      (c ? row('Commande', (c.L ? c.L + ' L ' : '') + (c.XL ? c.XL + ' XL ' : '') + (isFinite(totNow(c)) ? '· ' + money(totNow(c)) : '')) : '') + row('Responsable', esc(respNom(x))) + (x.statut === 'reglee' || x.statut === 'payee_att' ? '' : row('Depuis', jours + ' jour' + (jours > 1 ? 's' : '')));
+      (c ? row('Commande', (c.L ? c.L + ' L ' : '') + (c.XL ? c.XL + ' XL ' : '') + (isFinite(totNow(c)) ? '· ' + money(totNow(c)) : '')) : '') + row('Responsable', esc(respNom(x))) + (x.montantAvant != null ? row('Montant baissé', money(x.montantAvant) + ' → ' + money(x.montant || 0) + ' · ' + esc(x.baisseRaison || '') + (x.baisseParNom ? ' (' + esc(x.baisseParNom) + ')' : '') + ' · ✓ ' + OWNER) : '') + (x.statut === 'reglee' || x.statut === 'payee_att' ? '' : row('Depuis', jours + ' jour' + (jours > 1 ? 's' : '')));
     if (x.statut === 'reglee' || x.statut === 'payee_att') {
-      h += row('Payée', (x.regleMode === 'cash' ? '💵 cash · chez ' + esc(dtvHold(detteHolder(x))) : '📲 EMT' + (dtvRef(x) ? ' · réf. ' + esc(dtvRef(x)) : ' · réf. pas notée')) ) + (x.regleAuto ? row('Comment', 'réglée toute seule quand l’EMT a été confirmé') : '') + row('Le', esc(dtvWhen(x.regleLe))) + row('Par', esc(x.regleParNom || (x.regleAuto ? 'automatique' : '—'))) +
+      h += row('Payée', dtvPaid(x)) + (x.regleAuto ? row('Comment', 'réglée toute seule quand l’EMT a été confirmé') : '') + row('Le', esc(dtvWhen(x.regleLe))) + row('Par', esc(x.regleParNom || (x.regleAuto ? 'automatique' : '—'))) +
         (x.statut === 'reglee' ? row('Statut', '<span style="color:var(--cash)">✓ approuvée</span>') : row('Statut', '<span style="color:#fcd34d">⏳ attend ' + OWNER + '</span>'));
       if (x.statut === 'payee_att' && isOwner()) h += '<div class="err">' + esc(dtv.err) + '</div><div class="two" style="margin-top:10px"><button class="btn ghost" style="color:var(--danger)" id="dtvNo">❌ Pas payée</button><button class="btn" style="background:var(--cash);color:#04150b" id="dtvOk"' + (dtv.busy ? ' disabled' : '') + '>✅ J’approuve</button></div>';
     } else {
-      const f = dtv.f;
-      if (!f) h += '<div style="margin-top:12px"><b>💵 Marquer payée</b><div class="two" style="margin-top:8px"><button class="btn" style="background:var(--cash);color:#04150b" id="dtvCash">💵 Cash</button><button class="btn ghost" id="dtvEmt">📲 EMT</button></div></div>';
+      const f = dtv.f, B = x.baisse;
+      if (B) h += '<div style="margin-top:12px;border:2px solid #fbbf24;border-radius:14px;padding:12px"><b style="color:#fbbf24">✏️ ' + esc(B.parNom || '') + ' demande de baisser la dette</b><div style="margin:6px 0"><b>' + money(x.montant || 0) + ' → ' + money(B.montant) + '</b></div><div class="small">Raison : ' + esc(B.raison || '') + (B.le && isFinite(tsMs(B.le)) ? ' · ' + esc(dtvWhen(B.le)) : '') + '</div>' +
+        (isOwner() ? '<div class="two" style="margin-top:10px"><button class="btn ghost" style="color:var(--danger)" id="dtvBNo">❌ Refuser</button><button class="btn" style="background:var(--cash);color:#04150b" id="dtvBOk"' + (dtv.busy ? ' disabled' : '') + '>✅ Approuver</button></div>' : '<div class="small" style="margin-top:6px;color:#fcd34d">⏳ attend ' + OWNER + ' · la dette reste à ' + money(x.montant || 0) + '</div>') + '</div>';
+      if (x.baisseRefus && !isOwner() && !B) h += '<div class="small" style="margin-top:10px;color:var(--danger)">❌ ' + OWNER + ' a refusé de baisser à ' + money(x.baisseRefus.montant || 0) + '.</div>';
+      if (!f) h += '<div style="margin-top:12px"><b>💵 Marquer payée</b><div class="two" style="margin-top:8px"><button class="btn" style="background:var(--cash);color:#04150b" id="dtvCash">💵 Cash</button><button class="btn ghost" id="dtvEmt">📲 EMT</button></div><div class="two" style="margin-top:8px"><button class="btn ghost" id="dtvPad">🧾 PAD (terminal)</button><button class="btn ghost" id="dtvCry" style="color:#c4b5fd">🟣 Crypto</button></div>' +
+        (B ? '' : '<button class="btn ghost" id="dtvLow" style="margin-top:12px">✏️ Baisser le montant</button>') + '</div>';
       else if (f.mode === 'cash') { const opts = [['proprietaire', '👤 ' + OWNER], ['mousse', '🧑‍💼 ' + nomDe('mousse')]].concat(x.livreur && x.livreur !== 'mousse' ? [[x.livreur, '🛵 ' + (x.livreurNom || nomDe(x.livreur))]] : []);
         h += '<div style="margin-top:12px"><b>💵 Payée en cash · qui a le cash dans les mains ?</b><div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">' + opts.map((o2) => '<button class="btn ' + (f.who === o2[0] ? '' : 'ghost') + '" data-dtvw="' + o2[0] + '">' + esc(o2[1]) + '</button>').join('') + '</div>' +
           '<div class="small" style="margin-top:6px">' + (f.who && f.who !== 'proprietaire' ? '+' + money(x.montant || 0) + ' dans ce qu’il doit remettre (💵 Cash)' : f.who ? 'Tu l’as déjà : rien à remettre.' : '') + '</div>'; }
+      else if (f.mode === 'pad') h += '<div style="margin-top:12px"><b>🧾 Payée au terminal (PAD)</b><div class="small" style="margin:4px 0">Écris PAD + chiffres (ex. PAD123).' + (isOwner() ? '' : ' ' + OWNER + ' reçoit une notification et doit approuver.') + '</div><input id="dtvRef" value="' + esc(f.ref || '') + '" placeholder="PAD123" autocapitalize="characters" autocomplete="off" spellcheck="false" style="font-family:ui-monospace,Menlo,monospace"></div>';
+      else if (f.mode === 'cry') h += '<div style="margin-top:12px"><b>🟣 Payée en crypto</b><div class="small" style="margin-top:4px">' + money(x.montant || 0) + ' s’ajoute à la 🟣 crypto chez ' + esc(nomDe('mousse')) + ' (à envoyer à ' + OWNER + ').</div></div>';
+      else if (f.mode === 'low') h += '<div style="margin-top:12px"><b>✏️ Baisser la dette (' + money(x.montant || 0) + ')</b><div class="small" style="margin-top:6px">Nouveau montant</div><input id="dtvLowM" type="text" inputmode="numeric" value="' + esc(f.m || '') + '" style="font-size:20px;font-weight:800"><div class="small">Pourquoi ? (obligatoire)</div><input id="dtvLowR" value="' + esc(f.r || '') + '" placeholder="ex. Il a déjà donné 50 $ au livreur">' + (isOwner() ? '' : '<div class="small" style="margin-top:4px">' + OWNER + ' reçoit une notification et doit approuver. La dette ne change pas avant.</div>') + '</div>';
       else h += '<div style="margin-top:12px"><b>📲 Payée par EMT</b>' + refInput('dtvRef', f.ref || '') + '</div>';
-      if (f) h += '<div class="err">' + esc(dtv.err) + '</div><div class="two" style="margin-top:8px"><button class="btn ghost" id="dtvBk">Retour</button><button class="btn" id="dtvGo"' + (dtv.busy ? ' disabled' : '') + '>' + (isOwner() ? 'Confirmer' : 'Envoyer à ' + OWNER) + '</button></div>' + (isOwner() ? '' : '<div class="small" style="margin-top:6px">⏳ Elle reste dans la liste jusqu’à ce que ' + OWNER + ' approuve.</div>');
+      if (f) h += '<div class="err">' + esc(dtv.err) + '</div><div class="two" style="margin-top:8px"><button class="btn ghost" id="dtvBk">Retour</button><button class="btn" id="dtvGo"' + (dtv.busy ? ' disabled' : '') + '>' + (isOwner() || f.mode === 'cash' || f.mode === 'int' || f.mode === 'cry' ? 'Confirmer' : 'Envoyer à ' + OWNER) + '</button></div>';
     }
     h += '</div></div>';
   } else {
-    const tot = open.reduce((a, y) => a + (y.montant || 0), 0), att = open.filter((y) => y.statut === 'payee_att').length;
+    const tot = open.reduce((a, y) => a + (y.montant || 0), 0), att = open.filter((y) => y.statut === 'payee_att' || y.baisse).length;
     const line = (y, done) => { const j = Math.floor((Date.now() - tsMs(y.creeLe)) / 86400000), old = !done && j >= 7;
       return '<div data-dtv="' + y.id + '" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer"><span><b style="' + (old ? 'color:var(--danger)' : '') + '">' + (done ? '<s>' : '') + esc(y.client || 'Client') + ' · ' + money(y.montant || 0) + (done ? '</s>' : '') + '</b><br><span class="small">🛵 ' + esc(y.livreurNom || nomDe(y.livreur) || '—') + ' · ' +
-        (done ? (y.regleMode === 'cash' ? '💵 cash' : '📲 EMT' + (dtvRef(y) ? ' · réf. ' + esc(dtvRef(y)) : '')) + ' · payée ' + esc(dtvWhen(y.regleLe)) + ' · ✓ approuvée' : esc(dtvRaison(y)) + ' · ' + esc(dtvWhen(y.creeLe)) + (old ? ' · <b style="color:var(--danger)">' + j + ' jours</b>' : '')) + '</span>' +
-        (y.statut === 'payee_att' ? '<br><span style="display:inline-block;margin-top:3px;background:#f5b301;color:#111;border-radius:99px;padding:1px 8px;font-size:12px;font-weight:800">⏳ payée · attend ' + OWNER + '</span>' : '') + '</span><span class="small">›</span></div>'; };
+        (done ? dtvPaidS(y) + ' · payée ' + esc(dtvWhen(y.regleLe)) + ' · ✓ approuvée' : esc(dtvRaison(y)) + ' · ' + esc(dtvWhen(y.creeLe)) + (old ? ' · <b style="color:var(--danger)">' + j + ' jours</b>' : '')) + '</span>' +
+        (y.statut === 'payee_att' ? '<br><span style="display:inline-block;margin-top:3px;background:#f5b301;color:#111;border-radius:99px;padding:1px 8px;font-size:12px;font-weight:800">⏳ ' + (y.regleMode === 'pad' ? 'PAD ' + esc(y.regleRef || '') : 'payée') + ' · attend ' + OWNER + '</span>' : '') +
+        (y.baisse ? '<br><span style="display:inline-block;margin-top:3px;background:#fbbf24;color:#111;border-radius:99px;padding:1px 8px;font-size:12px;font-weight:800">✏️ baisser à ' + money(y.baisse.montant) + ' · attend ' + OWNER + '</span>' : '') + '</span><span class="small">›</span></div>'; };
     h = head('📒 Dettes') + '<div style="padding:10px 14px 40px"><div class="card center"><div class="small">Pas encore payé</div><div style="font-size:34px;font-weight:900;color:#fcd34d">' + money(tot) + '</div><div class="small">' + open.length + ' dette' + (open.length > 1 ? 's' : '') + (att ? ' · ' + att + ' attend' + (att > 1 ? 'ent' : '') + (isOwner() ? ' ton OK' : ' ' + OWNER) : '') + '</div></div>' +
       '<div class="card"><div class="label">À payer</div>' + (open.length ? open.slice(0, dtv.n).map((y) => line(y, false)).join('') : '<div class="small">Aucune dette. 👍</div>') +
       (open.length > dtv.n ? '<button class="btn ghost" id="dtvMore" style="margin-top:10px;border-style:dashed">＋ ' + (open.length - dtv.n) + ' autre' + (open.length - dtv.n > 1 ? 's' : '') + '</button>' : '') + '</div>' +
@@ -2484,6 +2495,13 @@ function dtvDraw() {
   if ($('dtvMoreP')) $('dtvMoreP').onclick = () => { dtv.np += 10; dtvDraw(); };
   if ($('dtvCash')) $('dtvCash').onclick = () => { dtv.f = { mode: 'cash', who: null }; dtv.err = ''; dtvDraw(); };
   if ($('dtvEmt')) $('dtvEmt').onclick = () => { dtv.f = { mode: 'int', ref: '' }; dtv.err = ''; dtvDraw(); };
+  if ($('dtvPad')) $('dtvPad').onclick = () => { dtv.f = { mode: 'pad', ref: '' }; dtv.err = ''; dtvDraw(); };
+  if ($('dtvCry')) $('dtvCry').onclick = () => { dtv.f = { mode: 'cry' }; dtv.err = ''; dtvDraw(); };
+  if ($('dtvLow')) $('dtvLow').onclick = () => { dtv.f = { mode: 'low', m: '', r: '' }; dtv.err = ''; dtvDraw(); };
+  if ($('dtvLowM')) $('dtvLowM').oninput = (e) => { dtv.f.m = e.target.value; };
+  if ($('dtvLowR')) $('dtvLowR').oninput = (e) => { dtv.f.r = e.target.value; };
+  if ($('dtvBOk')) $('dtvBOk').onclick = () => dtvBaisse(x, true);
+  if ($('dtvBNo')) $('dtvBNo').onclick = () => dtvBaisse(x, false);
   if ($('dtvBk')) $('dtvBk').onclick = () => { dtv.f = null; dtv.err = ''; dtvDraw(); };
   o.querySelectorAll('[data-dtvw]').forEach((b) => { b.onclick = () => { dtv.f.who = b.dataset.dtvw; dtvDraw(); }; });
   if ($('dtvRef')) $('dtvRef').oninput = (e) => { dtv.f.ref = e.target.value; };
@@ -2493,13 +2511,39 @@ function dtvDraw() {
 }
 async function dtvPay(x) {
   const f = dtv.f; if (!x || !f || dtv.busy) return;
+  if (f.mode === 'low') return dtvLow(x);
   const o = { regleMode: f.mode, reglePar: myMid(), regleParNom: me.nom || OWNER, regleLe: serverTimestamp() };
   if (f.mode === 'cash') { if (!f.who) { dtv.err = 'Choisis qui a le cash.'; return dtvDraw(); } o.regleCash = f.who; }
-  else { const R = normRef(($('dtvRef') && $('dtvRef').value) || f.ref || ''); const bad = await refCheck(R); if (bad) { dtv.err = bad; return dtvDraw(); } o.regleRef = R; }
-  o.statut = isOwner() ? 'reglee' : 'payee_att'; if (isOwner()) o.approuveLe = serverTimestamp();
+  else if (f.mode === 'pad') { const R = normRef(($('dtvRef') && $('dtvRef').value) || f.ref || ''); if (!isPad(R) || R.length < 6) { dtv.err = 'Écris PAD suivi d’au moins 3 chiffres ou lettres (ex. PAD123).'; return dtvDraw(); } o.regleRef = R; }
+  else if (f.mode === 'int') { const R = normRef(($('dtvRef') && $('dtvRef').value) || f.ref || ''); if (isPad(R)) { dtv.err = 'C’est un PAD : choisis « 🧾 PAD ».'; return dtvDraw(); } const bad = await refCheck(R); if (bad) { dtv.err = bad; return dtvDraw(); } o.regleRef = R; }
+  const att = f.mode === 'pad' && !isOwner(); // v102 : seul le PAD de MOUSSE attend Wayne
+  o.statut = att ? 'payee_att' : 'reglee'; if (!att) o.approuveLe = serverTimestamp();
   dtv.busy = true; dtvDraw();
   try { await writeBatch(db).update(doc(db, 'dettes', x.id), o).commit(); dtv.f = null; dtv.err = ''; dtv.id = null;
-    if (!isOwner()) notifyMsg('proprietaire', '📒 ' + (me.nom || 'MOUSSE') + ' dit que la dette de ' + (x.client || 'client') + ' (' + money(x.montant || 0) + ') est payée ' + (f.mode === 'cash' ? 'en cash' : 'par EMT') + ' — à approuver');
+    if (att) notifyMsg('proprietaire', '🧾 ' + (me.nom || 'MOUSSE') + ' dit que la dette de ' + (x.client || 'client') + ' (' + money(x.montant || 0) + ', ' + (x.livreurNom || nomDe(x.livreur) || '') + ') est payée au terminal ' + o.regleRef + ' — à approuver');
+  } catch (e) { dtv.err = msg(e); }
+  dtv.busy = false; dtvDraw();
+}
+async function dtvLow(x) {
+  const f = dtv.f, m = Math.round(Number(String(f.m || '').replace(',', '.').replace(/[^0-9.]/g, '')) || 0), r = String(f.r || '').trim();
+  if (!(m >= 1 && m < (x.montant || 0))) { dtv.err = 'Le nouveau montant doit être entre 1 $ et ' + money((x.montant || 0) - 1) + '.'; return dtvDraw(); }
+  if (r.length < 3) { dtv.err = 'Écris pourquoi (obligatoire).'; return dtvDraw(); }
+  dtv.busy = true; dtvDraw();
+  try {
+    if (isOwner()) await writeBatch(db).update(doc(db, 'dettes', x.id), { montant: m, montantAvant: x.montant, baisseRaison: r.slice(0, 200), baisseParNom: OWNER, baisseLe: serverTimestamp(), baisse: deleteField() }).commit();
+    else { await writeBatch(db).update(doc(db, 'dettes', x.id), { baisse: { montant: m, raison: r.slice(0, 200), par: myMid(), parNom: me.nom || 'MOUSSE', le: serverTimestamp() } }).commit();
+      notifyMsg('proprietaire', '✏️ ' + (me.nom || 'MOUSSE') + ' veut baisser la dette de ' + (x.client || 'client') + ' (' + (x.livreurNom || nomDe(x.livreur) || '') + ', ' + dtvWhen(x.creeLe) + ') : ' + money(x.montant || 0) + ' → ' + money(m) + ' · « ' + r.slice(0, 120) + ' »'); }
+    dtv.f = null; dtv.err = '';
+  } catch (e) { dtv.err = msg(e); }
+  dtv.busy = false; dtvDraw();
+}
+async function dtvBaisse(x, ok) {
+  const B = x && x.baisse; if (!B || dtv.busy || !isOwner()) return; dtv.busy = true; dtvDraw();
+  try {
+    if (ok) await writeBatch(db).update(doc(db, 'dettes', x.id), { montant: B.montant, montantAvant: x.montant, baisseRaison: B.raison || '', baisseParNom: B.parNom || '', baisseLe: serverTimestamp(), baisse: deleteField(), baisseRefus: deleteField() }).commit();
+    else await writeBatch(db).update(doc(db, 'dettes', x.id), { baisse: deleteField(), baisseRefus: { montant: B.montant, le: serverTimestamp() } }).commit();
+    if (B.par) notifyMsg(B.par, '📒 ' + OWNER + (ok ? ' a approuvé' : ' a refusé') + ' : dette de ' + (x.client || 'client') + ' ' + money(x.montant || 0) + ' → ' + money(B.montant));
+    dtv.err = '';
   } catch (e) { dtv.err = msg(e); }
   dtv.busy = false; dtvDraw();
 }
@@ -4524,7 +4568,7 @@ async function detteSweep() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 101;
+const APP_V = 102;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
@@ -5794,6 +5838,7 @@ async function v86Load(cm) {
     qs.forEach((d) => { pv[d.id] = d.data(); });
     const save = hs.prv, rec = [];
     liv.forEach((c) => { if (!pv[c.id] && !['cry', 'mixc'].includes(c.paieMode)) return; hs.prv = { [c.id]: pv[c.id] || {} }; const q = payOf(c); if (q.cry > 0) rec.push({ id: c.id, t: tsMs(c.livreeLe), d: cmdDay(c), m: q.cry, client: c.client, liv: c.livreurNom || nomDe(c.livreur), coin: q.coin }); });
+    (dt.paid || []).forEach((x) => { if (x.regleMode === 'cry' && tsMs(x.regleLe) >= t0) rec.push({ id: 'd' + x.id, t: tsMs(x.regleLe), d: soirOf(tsMs(x.regleLe)).getTime(), m: x.montant || 0, client: (x.client || '') + ' (dette)', liv: x.livreurNom || nomDe(x.livreur), coin: '' }); }); // v102
     hs.prv = save; v86.rec = rec.sort((a, b) => a.t - b.t);
   } catch (e) { console.warn('v86', e); }
   if ($('cashTab')) drawCash();
