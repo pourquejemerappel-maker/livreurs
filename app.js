@@ -431,7 +431,32 @@ function startLive() {
   renderAll(); renderSoiree();
   if (delivers() || isStaff() || isOwner()) saveToken(false);
 }
-function renderAll() { if (!me) return; if (isOwner() || isStaff()) { renderDirect(); renderStock(); } if (typeof drawDm === 'function') drawDm(); }
+// v106 : En direct réorganisé — sur moi (petit) · à faire · À ASSIGNER (gros) · Maintenant (si quelqu'un attend) · livreurs en lignes (+ file du livreur choisi)
+let v106Done = false;
+function v106Layout() {
+  if (v106Done || !$('tabDirect')) return; v106Done = true;
+  const T = $('tabDirect'), at = (id) => $(id);
+  const css = document.createElement('style');
+  css.textContent = '.v106me{font-size:13px;color:var(--muted);margin:0 2px}.v106me b{color:var(--text)}' +
+    '.v106free{background:#3a2a0e;border:2px solid #f5b301;border-radius:16px;padding:12px 12px 4px;margin-bottom:14px}.v106free #freeLbl{color:#fde68a;font-size:17px;font-weight:900;letter-spacing:0;text-transform:none;margin:0 0 8px}' +
+    '.v106n2{display:inline-block;background:#f5b301;color:#111;border-radius:99px;padding:0 9px;margin-left:4px;font-size:15px}' +
+    '.v106free .dc.org,.v106free .dc.red{background:var(--card)}' +
+    '.v106ok{background:#0f2a1a;border:1px solid #166534;border-radius:14px;padding:11px 13px;margin-bottom:14px;color:#86efac;font-weight:800}.v106ok #freeLbl{display:none}' +
+    '#pills.lvps{display:block;overflow:visible;margin-bottom:6px}' +
+    '.v106r{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin-bottom:6px;cursor:pointer}.v106r.on{border-color:var(--accent)}' +
+    '.v106r .dt{flex:0 0 9px;width:9px;height:9px;border-radius:50%}.v106n{flex:1;min-width:0}.v106n b{font-size:15px}.v106s{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.v106s b{color:var(--text);font-size:13px}' +
+    '#tabDirect{padding-bottom:90px}#tabDirect #dErr:empty{display:none}.v106w{font-size:12px;color:#fcd34d;font-weight:600;margin-left:4px}.v106w.old{color:#fca5a5}' +
+    '#pills #service{margin:-2px 0 10px 10px;padding-left:10px;border-left:2px solid var(--accent)}' +
+    '.v106k{font-weight:800;font-size:15px;white-space:nowrap}.v106k span{color:var(--muted);font-weight:600;font-size:12px}.v106k.low{color:#fb923c}.v106c{color:var(--muted)}';
+  document.head.appendChild(css);
+  // ordre : stockBar (sur moi) → todo → nouvelle commande → À assigner → Maintenant → livreurs → file choisie
+  const lbl = [...T.children].find((e) => e.classList.contains('label') && /Maintenant/.test(e.textContent)); if (lbl) lbl.id = 'nowLbl';
+  const order = ['focusView', 'notifD', 'detteRappelD', 'donCard', 'remCard', 'retCard', 'detteCard', 'stockBar', 'todoCard', 'cmdNew', 'dErr', 'freeCard', 'nowLbl', 'nowBox', 'pills', 'service', 'doneLine', 'dmCard', 'finTeam', 'myStockCard'];
+  order.forEach((id) => { const e = at(id); if (e) T.appendChild(e); });
+  if (at('myStockCard')) at('myStockCard').style.display = 'none';
+  if (at('freeLbl')) at('freeLbl').style.marginTop = '0';
+}
+function renderAll() { try { v106Layout(); } catch (e) {} if (!me) return; if (isOwner() || isStaff()) { renderDirect(); renderStock(); } if (typeof drawDm === 'function') drawDm(); }
 const st = (id) => stocks[id] || { L: 0, XL: 0 };
 
 // ---------- En direct (dispatch) ----------
@@ -449,10 +474,11 @@ function renderDirect() {
     const cid = me.role === 'complet' ? me.mid : Object.keys(team).find((id) => team[id].actif && team[id].role === 'complet');
     if ((isOwner() || me.role === 'complet') && cid) {
       const a = st(cid), d = st(DEP(cid)), moi = cid === me.mid;
-      bar.innerHTML = '<div class="sbx"><span class="small">' + (moi ? 'Sur moi' : esc(nomDe(cid)) + ' (sur lui)') + '</span><b>' + (a.L || 0) + ' L · ' + (a.XL || 0) + ' XL</b></div>' +
-        '<div class="sbx"><span class="small">' + (moi ? 'Mon dépôt' : 'Dépôt de ' + esc(nomDe(cid))) + '</span><b>' + (d.L || 0) + ' L · ' + (d.XL || 0) + ' XL</b></div>';
+      // v106 : une petite ligne « sur moi » (le dépôt reste dans 📦 Stock)
+      bar.innerHTML = '<div class="v106me">📦 ' + (moi ? 'Sur moi' : esc(nomDe(cid)) + ' (sur lui)') + ' : <b>' + (a.L || 0) + ' L · ' + (a.XL || 0) + ' XL</b></div>';
       bar.classList.remove('hide');
-    } else bar.classList.add('hide');
+    } else if (isStaff() && me.mid) { const a = st(me.mid); bar.innerHTML = '<div class="v106me">📦 Sur moi : <b>' + (a.L || 0) + ' L · ' + (a.XL || 0) + ' XL</b></div>'; bar.classList.remove('hide'); } // v106 : lost aussi
+    else bar.classList.add('hide');
   }
   const list = Object.keys(soirees).map((id) => Object.assign({ id }, soirees[id])).sort((a, b) => ((a.demandeLe && a.demandeLe.seconds) || 0) - ((b.demandeLe && b.demandeLe.seconds) || 0));
   const todo = list.filter((s) => s.statut === 'demande');
@@ -1240,6 +1266,18 @@ async function sortiAct(a, mid) {
   }
 }
 function alertErr(e) { console.error('sortiAct', e); const b = $('service'); if (b) { const d = document.createElement('div'); d.className = 'err'; d.textContent = msg(e); b.prepend(d); } }
+// v106 : livreurs en lignes (statut + stock dans la même ligne, orange sous 2 L)
+function pillRow(s) {
+  const q = queueOf(s.mid), q0 = q[0], plan = planOf(q), left = stockLeft(s.mid), seeStock = isOwner() || me.role === 'complet', on = svcSel === s.mid;
+  let dot = 'var(--cash)', st = 'Libre';
+  if (isUberMid(s.mid)) { st = sortis[s.mid] ? '🔒 déconnecté' : s.pause ? '🔴 pas disponible' : q.length ? q.length + ' en cours' : 'dispo'; dot = s.pause ? '#8b8b94' : q.some((c) => !c.accepte || attendPaie(c)) ? '#f5b301' : 'var(--cash)'; }
+  else if (q0 && q0.statut === 'ici') { st = 'chez <b>' + esc(q0.client) + '</b> · ' + minDe(q0.iciLe) + ' min'; dot = attendPaie(q0) || minDe(q0.iciLe) >= 8 ? 'var(--danger)' : 'var(--cash)'; }
+  else if (q0) { const m = Math.round((plan[0] - Date.now()) / 60000); dot = '#60a5fa'; st = '→ <b>' + esc(q0.client) + '</b> ~' + hm(plan[0]) + (m < -10 ? ' <span style="color:var(--danger)">+' + (-m) + ' min</span>' : m <= 3 && m >= 0 ? ' <span style="color:#fcd34d">proche</span>' : ''); }
+  if (s.recharge) st += ' · 📦 recharge';
+  const low = seeStock && left.L < 2;
+  return '<div class="v106r' + (on ? ' on' : '') + '" data-pill="' + s.mid + '"><span class="dt" style="background:' + dot + '"></span><div class="v106n"><b>' + (isUberMid(s.mid) ? '🚕 ' : '') + esc(s.nom) + '</b><div class="v106s">' + (isUberMid(s.mid) ? esc(st) : st) + (q.length > 1 ? ' · ' + q.length + ' cmd' : '') + '</div></div>' +
+    (seeStock ? '<div class="v106k' + (low ? ' low' : '') + '">' + left.L + ' L' + (left.XL ? '<span> · ' + left.XL + ' XL</span>' : '') + '</div>' : '') + '<span class="v106c">' + (on ? '▴' : '›') + '</span></div>';
+}
 function pillOf(s) {
   const q = queueOf(s.mid), q0 = q[0], plan = planOf(q), left = stockLeft(s.mid);
   let dot = '#8b8b94', st = 'en route';
@@ -1270,7 +1308,9 @@ function renderQueues() {
   const people = Object.values(soirees).filter(working).sort((a, b) => rk(a) - rk(b) || a.nom.localeCompare(b.nom, 'fr'));
   if (svcSel && !people.some((s) => s.mid === svcSel)) svcSel = null;
   const seeStock = isOwner() || me.role === 'complet';
-  if ($('pills')) $('pills').innerHTML = people.map(pillOf).join('') || '<div class="small">Personne en service pour l’instant.</div>';
+  const enRoute = Object.values(cmds).filter((c) => c.statut === 'assignee' && c.livreur).length;
+  if ($('pills') && $('service') && $('service').parentElement !== $('tabDirect')) $('pills').after($('service')); // v106 : remettre la file avant de redessiner
+  if ($('pills')) $('pills').innerHTML = (people.length ? '<div class="label" style="margin:4px 2px 6px">🛵 Livreurs (' + people.length + ')' + (enRoute ? ' · <span style="color:#93c5fd">🚗 ' + enRoute + ' en route</span>' : '') + '</div>' : '') + (people.map(pillRow).join('') || '<div class="small">Personne en service pour l’instant.</div>'); // v106
   let h = '';
   h += sortisHtml();
   people.filter((s) => s.mid === svcSel).forEach((s) => {
@@ -1291,6 +1331,7 @@ function renderQueues() {
   });
   if (svcSel) h = rcBlock(Object.keys(soirees).map((id) => Object.assign({ id }, soirees[id])).find((x) => x.mid === svcSel && working(x))) + h;
   box.innerHTML = h;
+  { const r0 = svcSel && document.querySelector('#pills [data-pill="' + svcSel + '"]'); if (r0) r0.after(box); } // v106 : la file s'ouvre juste sous le livreur choisi
   bindRc();
   // Maintenant : chez les livreurs
   const now = [];
@@ -1304,22 +1345,24 @@ function renderQueues() {
     else now.push({ red: 0, t, s: nom + ' chez ' + c.client, h: '<div class="dc grn" data-focus="' + c.id + '"><b>📍 ' + esc(nom) + ' est chez ' + esc(c.client) + '</b> · depuis ' + m + ' min<small>' + (c.encaisser > 0 ? 'encaisse ' + c.encaisser + ' $ cash' : 'déjà payé ✓') + '</small></div>' });
   });
   now.sort((a, b) => (b.red - a.red) || (a.t - b.t));
-  if ($('nowBox')) $('nowBox').innerHTML = now.length ? cardsWithMore(now, nowMore, 'now') : '<div class="small" style="margin:0 2px 8px">Aucun livreur ne t’attend 👌</div>';
+  if ($('nowBox')) $('nowBox').innerHTML = now.length ? cardsWithMore(now, nowMore, 'now') : ''; // v106 : rien si personne n'attend
+  if ($('nowLbl')) $('nowLbl').classList.toggle('hide', !now.length);
   // À assigner : nouvelles commandes (orange ; rouge après 5 min d'attente)
   const free = Object.values(cmds).filter((c) => c.statut === 'attente').map((c) => {
     const w = minDe(c.creeLe), old = w >= 5;
     return { red: old ? 1 : 0, t: tsMs(c.creeLe), s: c.client + ' · ' + qtyTxt(c) + (old ? ' · ' + w + ' min' : ''),
-      h: '<div class="dc ' + (old ? 'red' : 'org') + '" data-focus="' + c.id + '"><b>' + (old ? '⚠️ ' : '') + 'Nouvelle : ' + esc(c.client) + '</b> · ' + esc(qtyTxt(c)) + (old ? ' · attend depuis ' + w + ' min' : '') +
+      h: '<div class="dc ' + (old ? 'red' : 'org') + '" data-focus="' + c.id + '"><b>' + (old ? '⚠️ ' : '') + esc(c.client) + '</b> · ' + esc(qtyTxt(c)) + ' <span class="v106w' + (old ? ' old' : '') + '">' + (w < 1 ? 'à l’instant' : 'depuis ' + w + ' min') + '</span>' + // v106
         '<small>' + esc(c.adresse) + ' · ' + esc(c.bloque ? 'EMT pas reçu' : c.encaisser > 0 ? 'cash ' + c.encaisser + ' $' : 'EMT reçu ✓') + '</small></div>' };
   }).sort((a, b) => (b.red - a.red) || (a.t - b.t));
-  if ($('freeLbl')) $('freeLbl').textContent = 'À assigner' + (free.length ? ' (' + free.length + ')' : '');
-  $('freeList').innerHTML = free.length ? cardsWithMore(free, freeMore, 'free') : '<div class="small" style="margin:0 2px 8px">Tout est assigné ✓</div>';
+  if ($('freeLbl')) $('freeLbl').innerHTML = free.length ? '⏳ À assigner <span class="v106n2">' + free.length + '</span>' : '';
+  if ($('freeCard')) $('freeCard').className = free.length ? 'v106free' : 'v106ok';
+  $('freeList').innerHTML = free.length ? cardsWithMore(free, freeMore, 'free') : '✓ Rien à assigner'; // v106 : à assigner en premier, en gros
   // Rond rouge sur l'onglet En direct = ce qui est urgent
   const nRed = now.filter((x) => x.red).length + free.filter((x) => x.red).length;
   const tb = document.querySelector('#tabs button[data-t="direct"]');
   if (tb) tb.dataset.n = nRed ? String(nRed) : '';
   livreesSoir = Object.values(soirees).reduce((a, x) => a + (x.livrees || 0), 0);
-  if ($('doneLine')) $('doneLine').textContent = livreesSoir ? '✓ ' + livreesSoir + ' livrée' + (livreesSoir > 1 ? 's' : '') + ' ce soir' : '';
+  if ($('doneLine')) $('doneLine').textContent = ''; // v106 : on ne montre que ce qui n'est pas fini
   document.querySelectorAll('#pills [data-pill]').forEach((el) => { el.onclick = () => { svcSel = svcSel === el.dataset.pill ? null : el.dataset.pill; renderQueues(); }; });
   document.querySelectorAll('[data-more]').forEach((el) => { el.onclick = () => { if (el.dataset.more === 'now') nowMore = !nowMore; else freeMore = !freeMore; renderQueues(); }; });
   document.querySelectorAll('#service [data-a]').forEach((el) => { el.onclick = () => qAct(el.dataset.a, el.dataset.id); });
@@ -1920,7 +1963,7 @@ function drawFin(which) {
 }
 function initFin() {
   if (!me) return;
-  if ($('finTeam')) { if (isOwner() || me.role === 'complet') drawFin('team'); else $('finTeam').innerHTML = ''; }
+  if ($('finTeam')) $('finTeam').innerHTML = ''; // v106 : résumé de la soirée (équipe) enlevé d'En direct
   if ($('finMe')) { if (delivers()) drawFin('me'); else $('finMe').innerHTML = ''; }
 }
 
@@ -2014,7 +2057,7 @@ function drawDm() {
     $('dmPic').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) { try { go('', await shrinkImg(f)); } catch (x) {} } };
     return;
   }
-  // v104 : la section 💬 Messages / 📣 À tous est remplacée par le stock des livreurs en service (une barre par livreur, orange sous 2 L).
+  box.innerHTML = ''; return; // v106 : le stock est maintenant dans les lignes des livreurs
   const sv = Object.values(soirees).filter((x) => working(x) && !isDispPerson(x) && !hidId(x.mid));
   const rows = sv.map((x) => ({ mid: x.mid, nom: nomDe(x.mid), s: st(x.mid), q: queueOf(x.mid) })).sort((a2, b2) => (a2.s.L || 0) - (b2.s.L || 0));
   const mx = Math.max(10, ...rows.map((r) => r.s.L || 0));
@@ -4669,7 +4712,7 @@ async function detteSweep() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 105;
+const APP_V = 106;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
