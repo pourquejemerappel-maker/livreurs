@@ -1336,7 +1336,7 @@ setInterval(() => { if (me && (isOwner() || isStaff()) && curTab === 'direct' &&
 function msgBox(c, eta) {
   if (c.type === 'uber' && c.uberLien) eta = c.uberEta || eta;
   const t = c.type === 'pickup' ? 'Salut ' + prenom(c.client) + ' ! Tu peux venir chercher ta commande ici : ' + (c.pickAdr || '(adresse pas encore entrée)') + '. Écris-moi quand tu arrives.'
-    : c.type === 'uber' ? (c.uberLien ? 'Salut ' + prenom(c.client) + ' ! Ta commande est en route en Uber, arrivée vers ' + hm(eta) + '. Suis-la ici : ' + c.uberLien : 'Salut ' + prenom(c.client) + ' ! On commande ton Uber dès que l’EMT est confirmé.') : 'Salut ' + prenom(c.client) + ' ! Ton livreur arrive dans environ ' + Math.max(1, Math.round((eta - Date.now()) / 60000)) + ' minutes.' + (c.suivi ? ' Suis ta livraison ici : ' + SUIVI + c.suivi : '');
+    : c.type === 'uber' ? (c.uberLien ? 'Salut ' + prenom(c.client) + ' ! Ta commande est en route en Uber, arrivée vers ' + hm(eta) + (ubL(c) ? '. Suis-la ici : ' + ubL(c) : '.') : 'Salut ' + prenom(c.client) + ' ! On commande ton Uber dès que l’EMT est confirmé.') : 'Salut ' + prenom(c.client) + ' ! Ton livreur arrive dans environ ' + Math.max(1, Math.round((eta - Date.now()) / 60000)) + ' minutes.' + (c.suivi ? ' Suis ta livraison ici : ' + SUIVI + c.suivi : '');
   return '<div class="msgc">' + esc(t) + '<div class="two" style="margin-top:8px"><button class="btn ghost sm" data-copy="' + esc(t) + '">Copier</button>' +
     (c.tel ? '<a class="btn ok sm" style="text-align:center;text-decoration:none" href="sms:' + encodeURIComponent(c.tel) + '?&body=' + encodeURIComponent(t) + '">Texto à ' + esc(c.tel) + '</a>' : '<span class="small" style="align-self:center">Pas de téléphone : copie-le où tu parles au client.</span>') + '</div></div>';
 }
@@ -3425,7 +3425,7 @@ function uberInfo(c) {
   if (c.bloque) return '<div class="fban s-ici">🔒 ' + n + ' attend ton « ✓ EMT reçu » pour commander le Uber</div>';
   if (!c.uberLien) return '<div class="fban s-proche">🚕 ' + n + ' commande le Uber…</div>';
   const m = Math.round(((c.uberEta || Date.now()) - Date.now()) / 60000);
-  return '<div class="fban s-new">🚕 Uber en route · arrivée ~' + hm(c.uberEta) + (m >= 0 ? ' (' + m + ' min)' : '') + '</div><div class="small" style="margin:4px 0;word-break:break-all"><a href="' + esc(c.uberLien) + '" target="_blank" rel="noopener" style="color:#7fa8ff">' + esc(c.uberLien) + '</a></div>';
+  return '<div class="fban s-new">🚕 Uber en route · arrivée ~' + hm(c.uberEta) + (m >= 0 ? ' (' + m + ' min)' : '') + '</div>' + (ubL(c) ? '<div class="small" style="margin:4px 0;word-break:break-all"><a href="' + esc(ubL(c)) + '" target="_blank" rel="noopener" style="color:#7fa8ff">' + esc(ubL(c)) + '</a></div>' : '');
 }
 // ---------- Écran de Samuel ----------
 const ub = { adrFor: null, adr: '', defOpen: false, def: '', lien: {}, eta: {}, cash: {}, pay: null, mix: '', ask: null };
@@ -3437,6 +3437,7 @@ function bandOf(c) {
     : c.encaisser > 0 ? '<div class="banner" style="background:var(--card2);border:1px solid var(--line)">💵 À encaisser : <b>' + c.encaisser + ' $</b> cash</div>'
     : '<div class="banner" style="background:#0f2a1a;color:#86efac">✓ Déjà payé — rien à encaisser</div>';
 }
+const ubL = (c) => (c.uberLien && c.uberLien !== 'sans-lien' ? c.uberLien : ''); // v105
 function ubCard(c) {
   const up = c.type === 'pickup';
   let h = '<div class="card now"><div class="small">' + (up ? '📍 Pick-up' : '🚕 Uber') + '</div><div class="client">' + esc(c.client) + '</div>' + testTag(c) + qtyChips(c) + (c.note ? '<div class="note2">📝 ' + esc(c.note) + '</div>' : '');
@@ -3448,13 +3449,14 @@ function ubCard(c) {
       '<button class="btn ghost sm" data-ucopy="' + esc(c.adresse) + '" style="margin:8px 0">📋 Copier l’adresse</button>';
     if (c.bloque) h += '<div class="banner b-no">🔒 Attends que le dispatch confirme l’EMT.<br>Ne commande pas le Uber encore.</div>';
     else if (!c.uberLien) h += '<div class="banner" style="background:#0f2a1a;color:#86efac">✓ Payé — tu peux commander le Uber</div>' +
-      '<input id="ubLien_' + c.id + '" placeholder="Colle le lien de suivi Uber" value="' + esc(ub.lien[c.id] || '') + '" autocomplete="off">' +
-      '<input id="ubEta_' + c.id + '" type="number" inputmode="numeric" placeholder="Arrive dans combien de minutes ? (ex. 18)" value="' + esc(ub.eta[c.id] || '') + '">' +
-      '<button class="btn ok" data-ug="' + c.id + '">🚕 Uber commandé</button>';
+      '<input id="ubLien_' + c.id + '" placeholder="Lien de suivi Uber (facultatif)" value="' + esc(ub.lien[c.id] || '') + '" autocomplete="off">' +
+      '<input id="ubEta_' + c.id + '" type="number" inputmode="numeric" placeholder="Arrive dans combien de minutes ? (facultatif)" value="' + esc(ub.eta[c.id] || '') + '">' +
+      '<button class="btn ok" data-ug="' + c.id + '">🚕 Uber commandé</button>' +
+      '<div class="small" style="text-align:center;margin:8px 0">— ou —</div><button class="btn ghost" data-ud="' + c.id + '" style="color:#86efac">' + (ub.ask === c.id ? 'Appuie encore : livré ✓' : '✓ Déjà livré (sans suivi)') + '</button>'; // v105 : Samuel seul → pas besoin du lien
     else {
       const m = Math.round(((c.uberEta || Date.now()) - Date.now()) / 60000);
       h += '<div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin:10px 0 2px"><span class="small">Uber arrive</span><span style="font-size:26px;font-weight:800">' + hm(c.uberEta) + '</span><span class="small">' + (m >= 0 ? 'dans ' + m + ' min' : 'en retard') + '</span></div>' +
-        '<div class="small" style="word-break:break-all;margin-bottom:6px"><a href="' + esc(c.uberLien) + '" target="_blank" rel="noopener" style="color:#7fa8ff">' + esc(c.uberLien) + '</a></div>' +
+        (ubL(c) ? '<div class="small" style="word-break:break-all;margin-bottom:6px"><a href="' + esc(ubL(c)) + '" target="_blank" rel="noopener" style="color:#7fa8ff">' + esc(ubL(c)) + '</a></div>' : '') +
         '<div style="display:flex;gap:6px;margin:8px 0"><button class="btn ghost" style="flex:1;padding:12px 4px;font-size:14px" data-ue="' + c.id + ':-5">−5 min</button><button class="btn ghost" style="flex:1;padding:12px 4px;font-size:14px" data-ue="' + c.id + ':5">+5 min</button><button class="btn ghost" style="flex:1;padding:12px 4px;font-size:14px" data-up="' + c.id + '">⚠️ Problème</button></div>' +
         '<button class="btn ok" data-ud="' + c.id + '" style="padding:18px;font-size:18px">' + (ub.ask === c.id ? 'Appuie encore : livré ✓' : '✓ Livré') + '</button>';
     }
@@ -3513,10 +3515,10 @@ function bindUber(s) {
   document.querySelectorAll('#soiree [id^="ubCash_"]').forEach((el) => { el.oninput = () => { ub.cash[el.id.slice(7)] = el.value; }; });
   qa('data-ug', (id) => { const c = C(id); if (!c) return;
     const l = String(ub.lien[id] || '').trim(), m = Math.round(Number(ub.eta[id]) || 0), e = $('ubErr_' + id);
-    if (!/^https?:\/\/\S+$/i.test(l)) { e.textContent = 'Colle le lien de suivi Uber (commence par https://).'; return; }
-    if (m < 1 || m > 180) { e.textContent = 'Écris dans combien de minutes le Uber arrive.'; return; }
-    ubAct(id, async () => { const eta = Date.now() + m * 60000, b = writeBatch(db);
-      b.update(doc(db, 'commandes', id), { uberLien: l.slice(0, 500), uberEta: eta, uberLe: Date.now() });
+    if (l && !/^https?:\/\/\S+$/i.test(l)) { e.textContent = 'Le lien de suivi doit commencer par https:// (ou laisse vide).'; return; } // v105 : facultatif
+    if (m && (m < 1 || m > 180)) { e.textContent = 'Minutes : entre 1 et 180 (ou laisse vide).'; return; } // v105 : facultatif
+    ubAct(id, async () => { const eta = Date.now() + (m || 20) * 60000, b = writeBatch(db);
+      b.update(doc(db, 'commandes', id), { uberLien: l ? l.slice(0, 500) : 'sans-lien', uberEta: eta, uberLe: Date.now() });
       if (c.suivi) b.update(doc(db, 'suivi', c.suivi), { eta, statut: 'assignee' });
       await b.commit(); delete ub.lien[id]; delete ub.eta[id];
       notifyDispatch('🚕 ' + me.nom + ' a commandé le Uber pour ' + c.client + ' · arrivée ~' + hm(eta)); }); });
@@ -4667,7 +4669,7 @@ async function detteSweep() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 104;
+const APP_V = 105;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
