@@ -1283,8 +1283,8 @@ function renderQueues() {
       h += '<div class="q"><span class="qtap" data-focus="' + c.id + '"><span class="num">' + (i + 1) + '</span><b>' + esc(c.client) + '</b>' + payTag(c) + (i === 0 ? urgChip(c) : '') + ' <span class="small">⤢</span></span>' +
         '<div class="small" style="margin:3px 0 6px">' + esc(c.adresse) + ' · ' + c.L + ' L ' + c.XL + ' XL · ' + (c.statut === 'ici' ? '<b style="color:var(--cash)">sur place</b>' : c.type ? '' : 'arrivée ~' + hm(plan[i])) + (c.retard ? ' ' + lateTag(c.retard) : '') + (c.note ? '<br>📝 ' + esc(c.note) : '') + '</div>' + (c.type ? uberInfo(c) : '') +
         '<div class="seg" style="margin:0">' + (c.bloque ? '<button class="on" data-a="paid" data-id="' + c.id + '">✓ ' + payWord(c) + ' reçu</button>' : '') +
-        '<button data-a="msg" data-id="' + c.id + '">💬 Client</button>' +
-        (menuOpen === c.id ? (!c.dette && canDette() ? '<button data-a="dette" data-id="' + c.id + '">📒 Dette</button>' : '') + '<button data-a="unassign" data-id="' + c.id + '">Retirer</button><button data-a="cancel" data-id="' + c.id + '">Annuler</button>' : '<button data-a="menu" data-id="' + c.id + '" style="flex:0 0 46px">⋯</button>') + '</div>' +
+        '<button data-a="modif" data-id="' + c.id + '">✏️ Modifier</button>' + // v104 : plus de 💬 Client ni 📒 Dette
+        (menuOpen === c.id ? '<button data-a="unassign" data-id="' + c.id + '">Retirer</button><button data-a="cancel" data-id="' + c.id + '">Annuler</button>' : '<button data-a="menu" data-id="' + c.id + '" style="flex:0 0 46px">⋯</button>') + '</div>' +
         (msgOpen === c.id && !fx.id ? msgBox(c, plan[i]) : '') + (dt.disp && dt.disp.id === c.id && !fx.id ? detteDispForm(c) : '') + '</div>';
     });
     h += '</div>';
@@ -1346,6 +1346,7 @@ async function qAct(a, id) {
     if (a === 'menu') { menuOpen = id; return renderQueues(); }
     if (a === 'dette') { menuOpen = null; dt.disp = { id, resp: (cmds[id] && cmds[id].livreur) || myMid(), note: '' }; return renderQueues(); }
     if (a === 'msg') { msgOpen = msgOpen === id ? null : id; return renderQueues(); }
+    if (a === 'modif') { const c0 = cmds[id]; if (c0) { openFocus(id); Object.assign(md, { id, L: c0.L || 0, XL: c0.XL || 0, payTxt: mdTxtOf(c0), refs: [''], padRef: '', err: '', busy: false }); renderFocus(); } return; } // v104
     if (a === 'paid') {
       if (needCoin(c) && !cry.ok) { cry.id = id; cry.kind = 'paid'; cry.coin = null; cry.autre = ''; cry.err = ''; return fx.id === id ? renderFocus() : openFocus(id); }
       const pm = (prive[id] && prive[id].mode) || c.paieMode || 'int', needR = !needCoin(c) && emtIn(pm === 'mixc' ? 'x' : pm);
@@ -1993,7 +1994,7 @@ function drawDm() {
   // v29 : tous les livreurs actifs de l'équipe, en service ou pas (on peut leur écrire n'importe quand).
   Object.keys(team).forEach((id) => { const p = team[id]; if (p.actif && ['livreur', 'limite'].includes(p.role) && id !== myMid()) ids.add(id); });
   const enSvc = (id) => Object.values(soirees).some((s) => s.mid === id && working(s));
-  const total = [...ids].reduce((a, id) => a + unreadFor(id), 0);
+  const total = 0; // v104 : messages cachés pour l'instant → pas de badge
   const tb = document.querySelector('#tabs button[data-t="direct"]'); if (tb) tb.textContent = 'En direct' + (total ? ' 🔴' + total : '');
   if (dm.open) {
     const mid = dm.open, list = dm.all.filter((m) => m.mid === mid);
@@ -2013,28 +2014,14 @@ function drawDm() {
     $('dmPic').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) { try { go('', await shrinkImg(f)); } catch (x) {} } };
     return;
   }
-  if (typing('dmCard')) return;
-  const rows = [...ids].sort((a, b) => (enSvc(b) - enSvc(a)) || (unreadFor(b) - unreadFor(a)) || nomDe(a).localeCompare(nomDe(b), 'fr')).map((id) => {
-    const list = dm.all.filter((m) => m.mid === id), last = list[list.length - 1], n = unreadFor(id);
-    return '<div class="q dmrow" data-mid="' + id + '" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center"><div><b>' + esc(nomDe(id)) + '</b> <span class="small">' + (enSvc(id) ? '🟢 en service' : '⚪ pas en service') + '</span><div class="small">' +
-      (last ? esc((last.de === 'dispatch' ? 'Toi : ' : '') + (last.txt || '')).slice(0, 60) : 'Aucun message') + '</div></div>' + (n ? '<span class="badge">' + n + '</span>' : '') + '</div>';
-  }).join('');
-  box.innerHTML = '<div class="card"><div class="label">💬 Messages' + (total ? ' <span class="badge">' + total + '</span>' : '') + '</div>' +
-    (rows || '<div class="small">Personne en service pour l’instant.</div>') +
-    '<div class="label" style="margin-top:12px">📣 À tous les livreurs en service</div>' +
-    '<div class="crow"><input id="dmAll" maxlength="300" placeholder="Message à tous…"><button class="btn sm" id="dmAllGo">➤</button></div>' +
-    (dm.all.length ? '<button class="linkbtn" id="dmErase" style="margin-top:10px;color:var(--danger)">' + (dm.eraseAsk ? 'Appuie encore : effacer les ' + dm.all.length + ' messages (une copie va au propriétaire)' : '🧹 Effacer les messages de la soirée') + '</button>' : '') +
-    '<div class="err" id="dmErr"></div></div>';
-  box.querySelectorAll('.dmrow').forEach((r) => { r.onclick = () => { dm.open = r.dataset.mid; dm.eraseAsk = false; drawDm(); }; });
-  $('dmAllGo').onclick = async () => {
-    const v = $('dmAll').value.trim(); if (!v) return;
-    const to = Object.values(soirees).filter((s) => working(s) && !isDispPerson(s)).map((s) => s.mid);
-    if (!to.length) { $('dmErr').textContent = 'Personne en service.'; return; }
-    $('dmAll').value = '';
-    try { for (const mid of to) await sendMsg(mid, 'dispatch', v, null, true); } catch (e) { $('dmErr').textContent = msg(e); }
-  };
-  $('dmAll').onkeydown = (e) => { if (e.key === 'Enter') $('dmAllGo').click(); };
-  if ($('dmErase')) $('dmErase').onclick = () => { if (!dm.eraseAsk) { dm.eraseAsk = true; drawDm(); return; } dm.eraseAsk = false; eraseAll(); };
+  // v104 : la section 💬 Messages / 📣 À tous est remplacée par le stock des livreurs en service (une barre par livreur, orange sous 2 L).
+  const sv = Object.values(soirees).filter((x) => working(x) && !isDispPerson(x) && !hidId(x.mid));
+  const rows = sv.map((x) => ({ mid: x.mid, nom: nomDe(x.mid), s: st(x.mid), q: queueOf(x.mid) })).sort((a2, b2) => (a2.s.L || 0) - (b2.s.L || 0));
+  const mx = Math.max(10, ...rows.map((r) => r.s.L || 0));
+  box.innerHTML = '<div class="card"><div class="label">📦 Stock sur les livreurs</div>' + (rows.map((r) => { const L = r.s.L || 0, XL = r.s.XL || 0, low = L < 2;
+    return '<div style="margin:8px 0"><div style="display:flex;justify-content:space-between;font-size:14px"><span><b>' + esc(r.nom) + '</b> <span class="small">· ' + (r.q.length ? (r.q[0].enRouteLe ? 'en route' : r.q.length + ' cmd') : 'libre') + '</span></span><b' + (low ? ' style="color:#fb923c"' : '') + '>' + L + ' L' + (XL ? ' · ' + XL + ' XL' : '') + '</b></div>' +
+      '<div style="height:7px;background:var(--line);border-radius:9px;margin-top:4px"><div style="height:7px;width:' + Math.round(Math.min(100, L * 100 / mx)) + '%;background:' + (low ? '#f97316' : '#22c55e') + ';border-radius:9px"></div></div></div>'; }).join('') || '<div class="small">Personne en service pour l’instant.</div>') +
+    (rows.some((r) => (r.s.L || 0) < 2) ? '<div class="small" style="margin-top:6px">🟠 moins de 2 L → recharge à prévoir</div>' : '') + '</div>';
 }
 // Effacer : copie dans archives (pour le propriétaire), puis on efface les messages.
 async function eraseAll() {
@@ -2054,7 +2041,7 @@ async function eraseAll() {
 // ----- Côté livreur -----
 function drawMine() {
   const box = $('dmMe'); if (!box || !me) return;
-  if (!chatsDriver()) { box.innerHTML = ''; return; }
+  if (!chatsDriver() || true) { box.innerHTML = ''; return; } // v104 : messages livreur ↔ dispatch enlevés pour l'instant
   const lu = (dm.myLu && dm.myLu.livreur) || 0;
   const n = dm.mine.filter((m) => m.de === 'dispatch' && tsMs(m.le) > lu).length;
   if (n && curTab === 'soiree' && document.visibilityState === 'visible') markRead(me.mid, 'livreur');
@@ -2189,10 +2176,20 @@ async function drawPop2(pop) {
   else h = '<div style="cursor:pointer" id="popTop">💰 <b>' + money(sur) + '</b> sur toi' + (livre ? ' · <b>' + base.n + '</b> livraison' + (base.n > 1 ? 's' : '') + ' ce soir' : '') + '</div>';
   if (so && Math.round(so.avant)) h += '<div class="small">' + money(so.avant) + ' d’avant + ' + money(so.ceSoir) + ' ce soir</div>';
   if (k.recu && isStaff()) h += '<div class="small">dont ' + money(k.recu) + ' reçus des livreurs</div>';
+  // v104 : les 2 dernières journées de travail (livraisons, cash ramassé, paye + frais, donné, reste)
+  if (!isOwner() && me.role !== 'complet') { try {
+    const dd = await v73Calc(30000), ds = (dd.days || []).filter((x) => x.n > 0).slice(0, 2);
+    const dtx = (kk) => { const s0 = new Date(kk).toLocaleDateString('fr-CA', { weekday: 'short', day: 'numeric', month: 'short' }); return kk === soirOf(Date.now()).getTime() ? s0 + ' · ce soir' : s0; };
+    const li = (a2, b2, c2) => '<div style="display:flex;justify-content:space-between;font-size:13px;margin-top:2px"><span class="small">' + a2 + '</span><b style="color:' + (c2 || 'inherit') + '">' + b2 + '</b></div>';
+    if (ds.length) h += '<div style="margin-top:8px;min-width:240px">' + ds.map((d) => '<div style="background:var(--bg);border-radius:12px;padding:8px 10px;margin-top:6px"><div style="display:flex;justify-content:space-between"><b>' + esc(dtx(d.k)) + '</b><span class="small">' + d.n + ' livraison' + (d.n > 1 ? 's' : '') + '</span></div>' +
+      li('Cash ramassé', money(d.cash), '#60a5fa') + li('Ta paye + frais', '−' + money((d.paie || 0) + (d.frais || 0) + (d.tips || 0)), '#4ade80') +
+      (d.bonT ? li('🎁 Bonus', '−' + money(d.bonT), '#fbbf24') : '') + (d.depT ? li('🧾 Dépenses', '−' + money(d.depT), '#fca5a5') : '') +
+      li('Donné au dispatch', '−' + money(d.remisT || 0)) + (d.recuT ? li('Reçu du dispatch', '+' + money(d.recuT), '#c4b5fd') : '') + li('Reste', money(d.reste), '#fbbf24') + '</div>').join('') + '</div>';
+  } catch (e) {} }
   dt.mine.filter((x) => x.statut === 'ouverte' && x.responsable === myMid()).forEach((x) => { h += '<div class="small">📒 Ta dette : ' + money(x.montant) + ' (' + esc(x.client) + ')</div>'; });
   att.forEach((r) => { h += '<div class="small" style="margin-top:4px">⏳ ' + money(r.montant) + ' → ' + esc(r.versNom) + ' : en attente <button class="linkbtn" data-ann="' + r.id + '">Annuler</button></div>'; });
   rm.mine.filter((r) => r.statut !== 'attente').slice(-3).forEach((r) => { h += '<div class="small">' + (r.statut === 'recue' ? '✓ ' : '✗ ') + money(r.montant) + ' → ' + esc(r.versNom) + (r.statut === 'recue' ? ' (reçu)' : ' (pas reçu)') + '</div>'; });
-  if (!rm.form) h += '<button class="linkbtn" id="popGive" style="margin-top:6px">↗ Donner du cash ' + (me.role === 'complet' ? 'à ' + OWNER : me.role === 'limite' ? 'à MOUSSE' : 'au dispatch') + '</button>';
+  if (!rm.form) h += '<button class="btn ok sm" id="popGive" style="margin-top:8px">💵 Donner du cash ' + (me.role === 'complet' ? 'à ' + OWNER : me.role === 'limite' ? 'à MOUSSE' : 'au dispatch') + '</button>';
   else {
     // MOUSSE donne seulement au propriétaire ; lost seulement à MOUSSE ; un livreur à MOUSSE d'abord, puis lost.
     const on = Object.entries(rm.dispos).filter(([id, d]) => d.actif && id !== myMid() && id !== 'proprietaire');
@@ -2717,8 +2714,8 @@ function renderFocus() {
       h += fx.alt ? fx.opts.slice(1).map((o, i) => optLine(o, false, i + 1)).join('') : (fx.opts.length > 1 ? '<button class="linkbtn" id="fxAlt">Autre livreur ▾</button>' : '');
     }
     if (c.source !== 'site') h += uberBtns({ L: c.L, XL: c.XL, int: !(c.encaisser > 0), adr: c.adresse && c.adresse !== 'Pick-up' });
-    h += (lp.id === c.id ? lpBox(c) : fBtn('chpay', '💳 Changer le paiement'));
-    h += (cry.id === c.id ? cryBox() : er.id === c.id ? refBox() : c.bloque ? fBtn('paid', '✓ ' + payWord(c) + ' reçu') : '') + '<div class="two">' + fBtn('msg', '💬 Client') + fBtn('cancel', fx.ask === 'cancel' ? 'Sûr ? Appuie encore pour supprimer' : '🗑 Supprimer la commande', 'red') + '</div>';
+    h += (md.id === c.id ? mdHtml(c) : ''); // v104 : ✏️ Modifier remplace « 💳 Changer le paiement » et « 💬 Client »
+    h += (cry.id === c.id ? cryBox() : er.id === c.id ? refBox() : c.bloque ? fBtn('paid', '✓ ' + payWord(c) + ' reçu') : '') + '<div class="two">' + fBtn('mdOpen', '✏️ Modifier') + fBtn('cancel', fx.ask === 'cancel' ? 'Sûr ? Appuie encore pour supprimer' : '🗑 Supprimer la commande', 'red') + '</div>';
   } else {
     const q = queueOf(c.livreur), plan = planOf(q), nx = q[1];
     h += '<div class="small">' + (c.type === 'uber' ? '🚕' : c.type === 'pickup' ? '📍' : '🚗') + ' <b style="color:var(--text)">' + esc(c.livreurNom || nomDe(c.livreur)) + '</b> ' + (c.type === 'uber' ? 'envoie un Uber à' : c.type === 'pickup' ? 'attend au pick-up' : u.k === 'ici' ? 'est chez' : 's’en va chez') + '</div><div class="fclient">' + esc(c.client) + '</div>' + testTag(c) +
@@ -2729,7 +2726,7 @@ function renderFocus() {
     // Chat avec le livreur, directement ici
     const dl = dm.all.filter((m) => m.mid === c.livreur);
     if (unreadFor(c.livreur)) markRead(c.livreur, 'dispatch');
-    h += '<div class="fchat"><div class="small">💬 ' + esc(c.livreurNom || '') + '</div>' + (dl.slice(-3).map((m) => '<div><b>' + (m.de === 'livreur' ? esc(c.livreurNom || '') : 'Toi') + ' :</b> ' + esc(m.txt || '') + (m.img ? '<img class="thumb" src="' + esc(m.img) + '" alt="photo">' : '') + '</div>').join('') || '<div class="small">Pas de message.</div>') +
+    if (false) h += '<div class="fchat"><div class="small">💬 ' + esc(c.livreurNom || '') + '</div>' + (dl.slice(-3).map((m) => '<div><b>' + (m.de === 'livreur' ? esc(c.livreurNom || '') : 'Toi') + ' :</b> ' + esc(m.txt || '') + (m.img ? '<img class="thumb" src="' + esc(m.img) + '" alt="photo">' : '') + '</div>').join('') || '<div class="small">Pas de message.</div>') +
       '<div class="crow" style="margin-top:6px"><input id="fxTxt" maxlength="300" placeholder="Écrire à ' + esc(c.livreurNom || '') + '…"><button class="btn sm" id="fxSend">➤</button></div></div>';
     if (c.demandePaie) { const dq = c.demandePaie, neuf = dq.emt != null || dq.cry != null;
       h += '<div class="fban s-ici">💳 ' + esc(c.livreurNom || '') + ' : ' + esc(demPaieTxt(dq, c)) + '</div>' + (neuf ? payCheck(dq, c) : '') + (dq.pasRecu ? '<div class="small" style="color:#fca5a5;margin:4px 0">❌ Marqué pas reçu — ' + esc(c.livreurNom || 'le livreur') + ' attend (il ne donne pas)</div>' : '');
@@ -2738,9 +2735,9 @@ function renderFocus() {
       else if (!neuf) h += fBtn('dpOk', dq.mode === 'cash' ? '✓ OK, il encaisse en cash' : dq.mode === 'cry' ? '✓ J’ai reçu la crypto' : '✓ J’ai reçu l’EMT', 'ok') + fBtn('dpNo0', 'Refuser (on garde comme avant)');
       else h += fBtn('dpOk', '✅ Reçu', 'ok') + '<div class="two">' + fBtn('dpNo', '❌ Pas reçu') + (canDette() ? fBtn('dpDette', '📒 Dette') : '') + '</div>' + (dpd.id === c.id ? dpdForm(c) : ''); }
     h += confLine(c) + (c.paieModLe ? '<div class="small">✏️ paiement changé par ' + esc(dispName(c.paieModNom || '')) + '</div>' : '');
-    if (!c.demandePaie) h += lp.id === c.id ? lpBox(c) : fBtn('chpay', '💳 Changer le paiement');
+    // v104 : « 💳 Changer le paiement » enlevé (✏️ Modifier le fait)
     h += (c.bloque && !c.demandePaie ? (cry.id === c.id ? cryBox() : er.id === c.id ? refBox() : fBtn('paid', '✓ ' + payWord(c) + ' reçu', 'ok')) : '') +
-      (md.id === c.id ? mdHtml(c) : '') + '<div class="two">' + fBtn('mdOpen', '✏️ Modifier') + (canDette() && !c.dette && !c.demandePaie ? fBtn('dette', '📒 Dette') : '') + '</div>' + // v103 : « 💬 Client » remplacé par « ✏️ Modifier »
+      (md.id === c.id ? mdHtml(c) : '') + fBtn('mdOpen', '✏️ Modifier') + // v103/v104 : plus de 💬 Client ni 📒 Dette
       (fx.client ? msgBox(c, plan[0]) : '') + (dt.disp && dt.disp.id === c.id ? detteDispForm(c) : '') +
       '<div class="two">' + fBtn('unassign', fx.ask === 'unassign' ? 'Confirmer : retirer' : 'Retirer') + fBtn('cancel', fx.ask === 'cancel' ? 'Sûr ? Appuie encore pour supprimer' : '🗑 Supprimer la commande', 'red') + '</div>' +
       (nx ? '<div class="small" style="margin-top:12px">Ensuite pour ' + esc(c.livreurNom || '') + ' : ' + esc(nx.client) + ' · ~' + hm(plan[1]) + '</div>' : '');
@@ -3952,7 +3949,7 @@ function lpTotal(c) { const p = prive[c.id] || {}; return p.total || ((c.L || 0)
 const md = { id: null, L: 0, XL: 0, payTxt: '', refs: [''], padRef: '', err: '', busy: false };
 function mdTxtOf(c) { const q = payOf(c), t = []; if (q.cash || (c.encaisser || 0) > 0) t.push((c.encaisser || q.cash) + ' cash'); const e = (q.int || 0) - (q.pad || 0); if (e) t.push(e + ' emt'); if (q.pad) t.push(q.pad + ' pad'); if (q.cry) t.push(q.cry + ' crypto'); if ((e || q.cry) && !c.bloque) t.push('recu'); return t.join(' ') || (c.encaisser || 0) + ' cash'; }
 function mdParse(c) { return nfParse({ payTxt: md.payTxt, L: md.L, XL: md.XL, rab: null }); }
-function mdStock(c) { const s0 = st(c.livreur); return (md.L > (s0.L || 0) || md.XL > (s0.XL || 0)) ? '⛔ ' + (c.livreurNom || nomDe(c.livreur)) + ' n’a que ' + (s0.L || 0) + ' L · ' + (s0.XL || 0) + ' XL sur lui' : ''; }
+function mdStock(c) { if (!c.livreur) return ''; const s0 = st(c.livreur); return (md.L > (s0.L || 0) || md.XL > (s0.XL || 0)) ? '⛔ ' + (c.livreurNom || nomDe(c.livreur)) + ' n’a que ' + (s0.L || 0) + ' L · ' + (s0.XL || 0) + ' XL sur lui' : ''; }
 function mdStatus(c) {
   const r = mdParse(c), sk = mdStock(c); let h = '<div style="margin:6px 0 2px">';
   if (r.cash) h += nfChip('#1e3a5f', '#93c5fd', '💵 ' + r.cash + ' $ cash');
@@ -4670,7 +4667,7 @@ async function detteSweep() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 103;
+const APP_V = 104;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
@@ -5403,6 +5400,14 @@ function v73BindBon(box) {
 async function v73Load() {
   const box = $('tabMcash'); if (!box || !me) return;
   if (!v73.data) box.innerHTML = '<div class="card small">💰 Calcul…</div>';
+  v73.data = await v73Calc();
+  v73Draw();
+}
+// v104 : calcul des journées (Mon cash + pochon 💰), gardé 30 s.
+let v73C = null;
+async function v73Calc(maxAge) {
+  if (maxAge && v73C && Date.now() - v73C.t < maxAge) return v73C.d;
+  let out;
   try {
     const mid = me.mid, get = async (q) => { const a = []; (await getDocs(q)).forEach((d) => a.push(Object.assign({ id: d.id }, d.data()))); return a; };
     const [cm, de, vers, bon, sm] = await Promise.all([get(query(collection(db, 'commandes'), where('livreur', '==', mid))), get(query(collection(db, 'remises'), where('de', '==', mid))),
@@ -5422,9 +5427,10 @@ async function v73Load() {
       d.remisT = d.remis.reduce((a, x) => a + (x.montant || 0), 0); d.recuT = d.recu.reduce((a, x) => a + (x.montant || 0), 0); d.bonT = d.bon.reduce((a, x) => a + (x.montant || 0), 0);
       d.depT = d.dep.reduce((a, x) => a + v92Val(x), 0); d.reste = (r.reste || 0) - d.remisT + d.recuT - d.bonT - d.depT;
     });
-    v73.data = { days: Object.values(D).sort((a, b) => b.k - a.k), now: sm ? sm.tot : null };
-  } catch (e) { v73.data = { err: msg(e), days: [] }; }
-  v73Draw();
+    out = { days: Object.values(D).sort((a, b) => b.k - a.k), now: sm ? sm.tot : null };
+  } catch (e) { out = { err: msg(e), days: [] }; }
+  v73C = { t: Date.now(), d: out };
+  return out;
 }
 function v73Draw() {
   const box = $('tabMcash'); if (!box || !v73.data) return;
@@ -5978,20 +5984,15 @@ function v86Html() {
       (d ? '<div class="small" style="margin-top:8px">Montant reçu ($)</div><input id="v86D" type="number" inputmode="numeric" value="' + esc(v86.diff.m) + '"><div class="err">' + esc(v86.err) + '</div><div class="two"><button class="btn ghost sm" data-v86="dx">Retour</button><button class="btn ok sm" data-v86ok2="' + e.id + '">Confirmer</button></div>'
         : '<button class="btn ok" style="margin-top:8px" data-v86ok="' + e.id + '">✅ Reçu</button><div class="two" style="margin-top:6px"><button class="btn ghost sm" data-v86df="' + e.id + '">✏️ Montant différent</button><button class="btn ghost sm" data-v86no="' + e.id + '">❌ Pas reçu</button></div>') + '</div>';
   });
-  h += '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center" data-v86="open"><b>🟣 Crypto de ' + esc(nomDe(v86Who())) + '</b><span class="small">' + (v86.open ? '▴' : '▾') + '</span></div>' +
-    '<div style="display:flex;text-align:center;gap:6px;margin-top:8px"><div style="flex:1"><div class="small">Reçu en tout</div><b style="font-size:18px;color:' + P + '">' + money(S.recu) + '</b></div><div style="flex:1"><div class="small">Remis à toi</div><b style="font-size:18px;color:#4ade80">' + money(S.remis) + '</b></div><div style="flex:1"><div class="small">Encore chez lui</div><b style="font-size:18px;color:#fbbf24">' + money(S.chez) + '</b></div></div>';
+  // v104 : juste le montant encore chez lui ; détail caché (d'où il vient + dernier envoi)
+  h += '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;cursor:pointer" data-v86="open"><div><b>🟣 Crypto chez ' + esc(nomDe(v86Who())) + '</b><div class="small">pas encore envoyée à toi</div></div><b style="font-size:28px;color:' + P + '">' + money(S.chez) + ' ' + (v86.open ? '▴' : '›') + '</b></div>';
   if (v86.open) {
-    const ev = []; const byD = {};
-    v86.rec.forEach((r) => { (byD[r.d] = byD[r.d] || []).push(r); });
-    Object.keys(byD).forEach((d) => ev.push({ t: Number(d) + 1, kind: 'r', d: Number(d), m: byD[d].reduce((a, r) => a + r.m, 0) }));
-    S.env.filter((e) => e.statut !== 'non').forEach((e) => ev.push({ t: tsMs(e.le), kind: 'e', e, m: e.statut === 'recue' ? v86Mt(e) : Number(e.montant) || 0 }));
-    ev.sort((a, b) => a.t - b.t); let bal = 0;
-    h += '<table style="width:100%;border-collapse:collapse;font-size:14px;margin-top:8px"><tr class="small"><td>Jour</td><td style="text-align:right">Reçu</td><td style="text-align:right">Remis à toi</td><td style="text-align:right">Chez lui</td></tr>' + ev.map((x) => {
-      if (x.kind === 'r') { bal += x.m; return '<tr data-v86d="' + x.d + '" style="border-top:1px solid var(--line);cursor:pointer"><td style="padding:8px 0">' + v86D(x.d) + ' ›</td><td style="text-align:right;color:' + P + '">+' + money(x.m) + '</td><td></td><td style="text-align:right"><b>' + money(bal) + '</b></td></tr>' + (v86.day === x.d ? '<tr><td colspan="4">' + byD[x.d].map((r) => '<div class="small" style="display:flex;justify-content:space-between;padding:3px 0 3px 10px"><span>' + esc(r.client || '') + ' · ' + esc(r.liv || '') + ' · ' + hm(r.t) + '</span><span style="color:' + P + '">' + money(r.m) + '</span></div>').join('') + '</td></tr>' : ''); }
-      const ok = x.e.statut === 'recue'; if (ok) bal -= x.m;
-      return '<tr style="border-top:1px solid var(--line)"><td style="padding:8px 0">' + v86D(x.t) + ' · ' + hm(x.t) + '</td><td></td><td style="text-align:right;color:' + (ok ? '#4ade80' : '#fbbf24') + '">−' + money(x.m) + (ok ? ' ✓' : ' ⏳') + '</td><td style="text-align:right"><b>' + money(bal) + '</b></td></tr>';
-    }).join('') + '</table>';
-    if (!ev.length) h += '<div class="small" style="margin-top:8px">Rien encore.</div>';
+    const list = []; let acc = 0;
+    v86.rec.slice().sort((x, y) => y.t - x.t).forEach((r) => { if (acc < S.chez) { list.push(r); acc += r.m; } });
+    const last = S.env.filter((e) => e.statut === 'recue').sort((x, y) => tsMs(y.le) - tsMs(x.le))[0];
+    h += '<div style="border-top:1px solid var(--line);margin-top:10px;padding-top:6px"><div class="small">D’où viennent les ' + money(S.chez) + ' :</div>' +
+      (list.map((r) => '<div style="display:flex;justify-content:space-between;padding:6px 0;font-size:14px"><span>' + esc(r.client || '') + (r.liv ? ' · ' + esc(r.liv) : '') + ' <span class="small">' + v86D(r.t) + ' ' + hm(r.t) + '</span></span><b style="color:' + P + '">+' + money(r.m) + '</b></div>').join('') || '<div class="small" style="padding:6px 0">Rien chez lui.</div>') +
+      (last ? '<div style="display:flex;justify-content:space-between;padding:6px 0;border-top:1px solid var(--line);font-size:14px"><span class="small">Dernier envoi à toi · ' + v86D(tsMs(last.le)) + ' ' + hm(tsMs(last.le)) + '</span><b style="color:#4ade80">−' + money(v86Mt(last)) + ' ✓</b></div>' : '') + '</div>';
   }
   return h + '</div>';
 }
