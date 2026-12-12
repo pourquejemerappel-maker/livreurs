@@ -2212,9 +2212,11 @@ async function drawPop2(pop) {
   }
   const att = rm.mine.filter((r) => r.statut === 'attente');
   // v54 : il peut donner tout son cash (sa paye comprise) ; s'il donne plus que ce qu'il doit, le dispatch lui doit la différence.
-  const garde = livre && !isStaff() ? Math.max(0, (base.paie || 0) + (base.frais || 0) + (base.tips || 0)) : 0, maxCash = Math.max(0, sur + garde);
+  const PR = so && so.pret; // v107 : prêt → sa paye est déjà dans le prêt, il donne seulement le cash
+  const garde = !PR && livre && !isStaff() ? Math.max(0, (base.paie || 0) + (base.frais || 0) + (base.tips || 0)) : 0, maxCash = PR ? Math.max(0, Math.round(PR.cash)) : Math.max(0, sur + garde);
   let h;
-  if (!isStaff() && sur < 0) h = '<div style="cursor:pointer" id="popTop"><div style="font-size:22px;font-weight:900;color:#c4b5fd">' + money(sur) + '</div><b style="color:#c4b5fd">💜 Le dispatch te doit ' + money(-sur) + '</b>' + (livre ? '<div class="small">' + base.n + ' livraison' + (base.n > 1 ? 's' : '') + ' ce soir</div>' : '') + '</div>';
+  if (PR) h = v107Pret(PR, 'popTop');
+  else if (!isStaff() && sur < 0) h = '<div style="cursor:pointer" id="popTop"><div style="font-size:22px;font-weight:900;color:#c4b5fd">' + money(sur) + '</div><b style="color:#c4b5fd">💜 Le dispatch te doit ' + money(-sur) + '</b>' + (livre ? '<div class="small">' + base.n + ' livraison' + (base.n > 1 ? 's' : '') + ' ce soir</div>' : '') + '</div>';
   else if (!isStaff()) h = '<div style="cursor:pointer" id="popTop">💰 <b>' + money(sur) + '</b> à remettre' + (livre ? ' · <b>' + base.n + '</b> livraison' + (base.n > 1 ? 's' : '') + ' ce soir' : '') + (garde ? '<div class="small">💵 ' + money(maxCash) + ' cash sur toi, dont ' + money(garde) + ' ta paye</div>' : '') + '</div>';
   else h = '<div style="cursor:pointer" id="popTop">💰 <b>' + money(sur) + '</b> sur toi' + (livre ? ' · <b>' + base.n + '</b> livraison' + (base.n > 1 ? 's' : '') + ' ce soir' : '') + '</div>';
   if (so && Math.round(so.avant)) h += '<div class="small">' + money(so.avant) + ' d’avant + ' + money(so.ceSoir) + ' ce soir</div>';
@@ -2225,9 +2227,9 @@ async function drawPop2(pop) {
     const dtx = (kk) => { const s0 = new Date(kk).toLocaleDateString('fr-CA', { weekday: 'short', day: 'numeric', month: 'short' }); return kk === soirOf(Date.now()).getTime() ? s0 + ' · ce soir' : s0; };
     const li = (a2, b2, c2) => '<div style="display:flex;justify-content:space-between;font-size:13px;margin-top:2px"><span class="small">' + a2 + '</span><b style="color:' + (c2 || 'inherit') + '">' + b2 + '</b></div>';
     if (ds.length) h += '<div style="margin-top:8px;min-width:240px">' + ds.map((d) => '<div style="background:var(--bg);border-radius:12px;padding:8px 10px;margin-top:6px"><div style="display:flex;justify-content:space-between"><b>' + esc(dtx(d.k)) + '</b><span class="small">' + d.n + ' livraison' + (d.n > 1 ? 's' : '') + '</span></div>' +
-      li('Cash ramassé', money(d.cash), '#60a5fa') + li('Ta paye + frais', '−' + money((d.paie || 0) + (d.frais || 0) + (d.tips || 0)), '#4ade80') +
+      li('Cash ramassé', money(d.cash), '#60a5fa') + li(dd.pret ? 'Ta paye → ton prêt' : 'Ta paye + frais', '−' + money((d.paie || 0) + (d.frais || 0) + (d.tips || 0)), '#4ade80') +
       (d.bonT ? li('🎁 Bonus', '−' + money(d.bonT), '#fbbf24') : '') + (d.depT ? li('🧾 Dépenses', '−' + money(d.depT), '#fca5a5') : '') +
-      li('Donné au dispatch', '−' + money(d.remisT || 0)) + (d.recuT ? li('Reçu du dispatch', '+' + money(d.recuT), '#c4b5fd') : '') + li('Reste', money(d.reste), '#fbbf24') + '</div>').join('') + '</div>';
+      li('Donné au dispatch', '−' + money(d.remisT || 0)) + (d.recuT ? li('Reçu du dispatch', '+' + money(d.recuT), '#c4b5fd') : '') + (dd.pret ? '' : li('Reste', money(d.reste), '#fbbf24')) + '</div>').join('') + '</div>';
   } catch (e) {} }
   dt.mine.filter((x) => x.statut === 'ouverte' && x.responsable === myMid()).forEach((x) => { h += '<div class="small">📒 Ta dette : ' + money(x.montant) + ' (' + esc(x.client) + ')</div>'; });
   att.forEach((r) => { h += '<div class="small" style="margin-top:4px">⏳ ' + money(r.montant) + ' → ' + esc(r.versNom) + ' : en attente <button class="linkbtn" data-ann="' + r.id + '">Annuler</button></div>'; });
@@ -2946,7 +2948,7 @@ function finCard(s) {
   return h;
 }
 function bindFinCard(s) {
-  if ($('finOpen')) $('finOpen').onclick = () => { const m = st(me.mid); ret.f = { mode: 'garde', L: m.L || 0, XL: m.XL || 0, solde: null }; renderSoiree(); if (!isStaff()) soldeMoi().then((so) => { if (ret.f) { ret.f.solde = so.tot; renderSoiree(); } }).catch(() => {}); };
+  if ($('finOpen')) $('finOpen').onclick = () => { const m = st(me.mid); ret.f = { mode: 'garde', L: m.L || 0, XL: m.XL || 0, solde: null }; renderSoiree(); if (!isStaff()) soldeMoi().then((so) => { if (ret.f) { ret.f.solde = so.pret ? so.pret.cash : so.tot; renderSoiree(); } }).catch(() => {}); };
   const f = ret.f; if (!f) return;
   document.querySelectorAll('#finMode button').forEach((b) => { b.onclick = () => { f.mode = b.dataset.m; renderSoiree(); }; });
   document.querySelectorAll('[data-fk]').forEach((b) => { b.onclick = () => { const k = b.dataset.fk, m = st(me.mid); f[k] = Math.max(0, Math.min(m[k] || 0, f[k] + Number(b.dataset.d))); renderSoiree(); }; });
@@ -4555,6 +4557,13 @@ function v75RemLine(r, k, drv) {
 }
 // v69 : départ du compte par personne (members/{mid}.cashDepuis, ms) + remises à ignorer (cashExclu) — ex. Moo : jeudi 19 nov. réglé entre Wayne et lui.
 const cutOf = (m) => ({ t: (m && Number(m.cashDepuis)) || 0, ex: (m && m.cashExclu) || [] });
+function v107Bar(P) { const pc = P.base ? Math.max(0, Math.min(100, Math.round(P.rembourse / P.base * 100))) : 0; return '<div style="height:8px;background:#1f2937;border-radius:99px;overflow:hidden;margin:8px 0 4px"><i style="display:block;height:100%;width:' + pc + '%;background:#22c55e"></i></div>'; }
+function v107Pret(P, id) { // v107 : carte « prêt » du livreur (pochon + Mon cash)
+  const ln = (a, b, c) => '<div style="display:flex;justify-content:space-between;font-size:14px;padding:2px 0"><span>' + a + '</span><b style="color:' + c + '">' + b + '</b></div>';
+  return '<div' + (id ? ' id="' + id + '"' : '') + ' style="cursor:pointer;min-width:240px;text-align:left"><div class="small">Tu dois à ' + OWNER + ' en ce moment</div><div style="font-size:28px;font-weight:900;color:#f87171;margin:2px 0 6px">' + money(P.tot) + '</div>' +
+    ln('📒 Prêt restant', money(P.reste), '#f87171') + ln('💵 Cash sur toi', money(P.cash), Math.round(P.cash) > 0 ? '#fcd34d' : '#86efac') + v107Bar(P) +
+    '<div class="small">' + money(P.rembourse) + ' remboursés sur ' + money(P.base) + ' · ta paye rembourse le prêt</div></div>';
+}
 async function soldeMoi() {
   let cm0 = null; try { const md = await getDoc(doc(db, 'members', me.mid)); cm0 = md.exists() ? md.data() : null; } catch (e) {}
   const cut = cutOf(cm0);
@@ -4578,6 +4587,11 @@ async function soldeMoi() {
   try { const dq = await getDocs(query(collection(db, 'depenses'), where('mid', '==', mid))); // v92 : dépenses (en attente ou approuvées)
     dq.forEach((x) => { const b = x.data(), t = tsMs(b.le); if (!['ok', 'attente'].includes(b.statut) || t < d0.getTime()) return; out += v92Val(b); if (t >= t0.getTime()) outT += v92Val(b); }); } catch (e) {}
   const tot = all - out + inn, ceSoir = tonight - outT + innT;
+  // v107 : prêt (ex. Samuel 950 $) : sa paye rembourse le prêt ; le cash ramassé reste à remettre au complet.
+  const pr = cm0 && cm0.pret && cm0.pret.base > 0 ? cm0.pret : null;
+  if (pr) { const dep = Number(pr.depuis) || 0, G = list.filter((c) => tsMs(c.livreeLe) >= dep && !c.test).reduce((a, c) => { const r = sumUp([c])[0]; return a + (r ? r.cash - r.reste : 0); }, 0);
+    const reste = Math.max(0, pr.base - G), T = tot + pr.base;
+    return { tot: T, ceSoir, avant: 0, pret: { base: pr.base, depuis: dep, rembourse: Math.min(pr.base, G), reste, cash: T - reste, tot: T } }; }
   return { tot, ceSoir, avant: tot - ceSoir };
 }
 async function loadCash() {
@@ -4623,10 +4637,23 @@ async function loadCash() {
       day(p, tsMs(x.regleLe)).lines.push({ t: tsMs(x.regleLe), txt: '📒 Dette payée ' + (cash ? 'en cash' : 'par EMT') + ' · ' + (x.client || '') + (att ? ' ⏳' : ''), m: cash ? (x.montant || 0) : 0, dm: cash ? 0 : x.montant || 0, ok: !att, att });
       if (cash) p.solde += x.montant || 0;
     });
+    Object.keys(team).forEach((id) => { const pr = team[id] && team[id].pret; if (!pr || !(pr.base > 0)) return; // v107 : prêt (paye → prêt, cash à part)
+      const p = per(id), dep = Number(pr.depuis) || 0; let G = 0;
+      cm.forEach((c) => { if (c.statut === 'livree' && !c.test && c.livreur === id && tsMs(c.livreeLe) >= dep) { const r = sumUp([c])[0]; if (r) G += r.cash - r.reste; } });
+      p.pretB = pr.base; p.pretD = dep; p.pretG = Math.min(pr.base, G); p.pretR = Math.max(0, pr.base - G); p.solde += pr.base; p.pretC = p.solde - p.pretR; });
     cs.data = Object.values(P).sort((a, b) => b.solde - a.solde); cs.raw = { cm, rems, dts }; cs.err = '';
     v86Load(cm); // v86 : crypto chez MOUSSE
   } catch (e) { cs.err = msg(e); }
   cs.busy = false; drawCash();
+}
+function v107Row(p, o) { // v107 : ligne d'un livreur qui rembourse un prêt
+  const dt = new Date(p.pretD || Date.now()).toLocaleDateString('fr-CA', { day: 'numeric', month: 'short' });
+  const ln = (a, b, c) => '<div style="display:flex;justify-content:space-between;font-size:14px;padding:3px 0"><span>' + a + '</span><b style="color:' + (c || 'inherit') + '">' + b + '</b></div>';
+  return '<div class="card" style="padding:0;overflow:hidden;margin-bottom:8px;border-color:' + (o ? '#f5b301' : '#7f1d1d') + '"><div data-cs="' + esc(p.id) + '" style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px 6px;cursor:pointer"><div><b style="font-size:16px">' + esc(p.nom) + '</b> <span class="small">livreur</span> <span style="background:#3b1111;color:#fca5a5;border-radius:6px;padding:1px 6px;font-size:11px;font-weight:800">📒 PRÊT</span>' +
+    '<div class="small">te doit en tout · prêt de ' + money(p.pretB) + ' depuis le ' + esc(dt) + (p.dette ? ' · <span style="color:#f87171">📒 ' + money(p.dette) + ' en dettes</span>' : '') + '</div></div><b style="font-size:19px;color:#f87171;white-space:nowrap">' + money(p.solde) + ' ' + (o ? '▲' : '▼') + '</b></div>' +
+    '<div data-cs="' + esc(p.id) + '" style="padding:0 14px 10px;cursor:pointer">' + ln('📒 Prêt restant', money(p.pretR), '#f87171') + ln('💵 Cash sur lui', money(p.pretC), Math.round(p.pretC) > 0 ? '#fcd34d' : '#86efac') + '</div>' +
+    (o ? '<div style="padding:8px 14px 10px;border-top:1px solid var(--line)">' + ln('Prêt de départ (' + esc(dt) + ')', money(p.pretB)) + ln('Remboursé par sa paye', '−' + money(p.pretG), '#86efac') + ln('<b>Reste à rembourser</b>', money(p.pretR), '#f87171') +
+      v107Bar({ base: p.pretB, rembourse: p.pretG }) + '<div class="small">' + money(p.pretG) + ' remboursés sur ' + money(p.pretB) + (p.pretR > 0 ? ' · ~' + Math.ceil(p.pretR / 25) + ' livraisons avant 0 $' : ' · ✓ prêt remboursé') + '</div></div>' : '');
 }
 function drawCash() {
   const box = $('cashTab'); if (!box) return;
@@ -4643,7 +4670,7 @@ function drawCash() {
   if (!L.length && !cs.busy) h += '<div class="card small">Rien pour l’instant.</div>';
   L.forEach((p) => {
     const o = cs.sel === p.id, disp = team[p.id] && ['complet', 'limite'].includes(team[p.id].role);
-    h += '<div class="card" style="padding:0;overflow:hidden;margin-bottom:8px' + (o ? ';border-color:#f5b301' : '') + '"><div data-cs="' + esc(p.id) + '" style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;cursor:pointer"><div><b style="font-size:16px">' + esc(p.nom) + '</b> <span class="small">' + (disp ? 'dispatch' : 'livreur') + '</span>' +
+    h += p.pretB ? v107Row(p, o) : '<div class="card" style="padding:0;overflow:hidden;margin-bottom:8px' + (o ? ';border-color:#f5b301' : '') + '"><div data-cs="' + esc(p.id) + '" style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;cursor:pointer"><div><b style="font-size:16px">' + esc(p.nom) + '</b> <span class="small">' + (disp ? 'dispatch' : 'livreur') + '</span>' +
       (cutOf(team[p.id]).t ? '<div class="small" style="color:#93c5fd">compté depuis le ' + esc(new Date(cutOf(team[p.id]).t).toLocaleDateString('fr-CA', { weekday: 'short', day: 'numeric', month: 'short' })) + (team[p.id].cashNote ? ' · ' + esc(team[p.id].cashNote) : '') + '</div>' : '') + '<div class="small">' + (Math.round(p.solde) ? (disp ? 'sur lui' : p.solde < 0 ? 'on lui doit' : 'à remettre') : '✓ tout remis') + (p.dette ? ' · <span style="color:#f87171">📒 ' + money(p.dette) + ' en dettes</span>' : '') + '</div></div><b style="font-size:19px;color:' + (Math.round(p.solde) ? '#fcd34d' : '#86efac') + '">' + money(p.solde) + ' ' + (o ? '▲' : '▼') + '</b></div>';
     if (!disp && p.rendAtt && (isStaff() || isOwner())) h += '<div style="padding:8px 14px 12px;border-top:1px solid var(--line);color:#c4b5fd">⏳ <b>' + money(p.rendAtt) + '</b> donné · attend que ' + esc(p.nom) + ' confirme « Reçu ✓ »</div>';
     else if (!disp && Math.round(p.solde) < 0 && (isStaff() || isOwner())) h += '<div style="padding:8px 14px 12px;border-top:1px solid var(--line)"><div style="color:#c4b5fd;font-weight:800;margin-bottom:6px">💜 Tu lui dois ' + money(-p.solde) + '</div>' +
@@ -4652,7 +4679,7 @@ function drawCash() {
     if (o) Object.values(p.days).sort((a, b) => b.k - a.k).forEach((d) => {
       h += '<div style="padding:6px 14px;background:var(--card2);border-top:1px solid var(--line);font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em">' + esc(new Date(d.k).toLocaleDateString('fr-CA', { weekday: 'short', day: 'numeric', month: 'short' })) + '</div>';
       const row = (txt, m, sub, col) => '<div style="padding:7px 14px;border-top:1px solid var(--line);font-size:13px;display:flex;justify-content:space-between;gap:8px"><span>' + txt + (sub ? '<div class="small">' + sub + '</div>' : '') + '</span><b style="color:' + col + ';white-space:nowrap">' + m + '</b></div>';
-      if (d.n) { h += row(d.n + ' livraison' + (d.n > 1 ? 's' : '') + ' · cash encaissé', '+' + money(d.cash), '', '#86efac'); if (d.garde) h += row('Gardé (paie, frais, pourboires)', '−' + money(d.garde), '', '#fca5a5'); }
+      if (d.n) { h += row(d.n + ' livraison' + (d.n > 1 ? 's' : '') + ' · cash encaissé', '+' + money(d.cash), '', '#86efac'); if (d.garde) h += row(p.pretB ? 'Paye → rembourse le prêt' : 'Gardé (paie, frais, pourboires)', '−' + money(d.garde), '', '#fca5a5'); }
       d.lines.sort((a, b) => a.t - b.t).forEach((l) => {
         if (l.dm != null && !l.m) { h += row(esc(l.txt), money(l.dm), (l.ok ? 'réglée · ' : 'pas comptée tant qu’elle n’est pas payée · ') + hm(l.t), '#f87171'); return; }
         h += row(esc(l.txt), (l.m > 0 ? '+' : '−') + money(Math.abs(l.m)), l.lab ? esc(l.lab) + ' · ' + hm(l.t) : l.dm != null ? 'réglée · ' + hm(l.t) : l.ok ? '✓ reçu · ' + hm(l.t) : '⏳ en attente · ' + hm(l.t), l.att ? 'var(--muted)' : l.m > 0 ? '#86efac' : '#fca5a5'); });
@@ -4712,7 +4739,7 @@ async function detteSweep() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 106;
+const APP_V = 107;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
@@ -5472,7 +5499,7 @@ async function v73Calc(maxAge) {
       d.remisT = d.remis.reduce((a, x) => a + (x.montant || 0), 0); d.recuT = d.recu.reduce((a, x) => a + (x.montant || 0), 0); d.bonT = d.bon.reduce((a, x) => a + (x.montant || 0), 0);
       d.depT = d.dep.reduce((a, x) => a + v92Val(x), 0); d.reste = (r.reste || 0) - d.remisT + d.recuT - d.bonT - d.depT;
     });
-    out = { days: Object.values(D).sort((a, b) => b.k - a.k), now: sm ? sm.tot : null };
+    out = { days: Object.values(D).sort((a, b) => b.k - a.k), now: sm ? sm.tot : null, pret: sm ? sm.pret || null : null };
   } catch (e) { out = { err: msg(e), days: [] }; }
   v73C = { t: Date.now(), d: out };
   return out;
@@ -5499,6 +5526,7 @@ function v73Draw() {
       '<div class="small center">Touche une ligne pour voir le détail</div>';
   } else {
     const now = v73.data.now;
+    if (v73.data.pret) h += '<div class="card" style="border-color:#7f1d1d">' + v107Pret(v73.data.pret) + '</div><button class="btn" data-v73give="1" style="margin-bottom:12px">💵 Donner du cash au dispatch</button>'; else
     h += '<div class="card center" style="background:linear-gradient(135deg,#0f2a1a,#0d1f15);border-color:#166534"><div class="label" style="color:#86efac">À remettre maintenant</div><div style="font-size:30px;font-weight:900;color:' + (now == null ? 'inherit' : Math.round(now) <= 0 ? '#86efac' : '#fcd34d') + '">' + (now == null ? '…' : now < 0 ? '−' + money(-now) : money(now)) + '</div>' +
       '<div class="small" style="color:#86efac">' + (now == null ? '' : Math.round(now) === 0 ? '✓ tout remis' : now < 0 ? 'le dispatch te doit ' + money(-now) : '') + '</div></div>' +
       '<button class="btn" data-v73give="1" style="margin-bottom:12px">💵 Donner du cash au dispatch</button>';
@@ -5507,9 +5535,9 @@ function v73Draw() {
     v73.data.days.forEach((x) => {
       const ln = (lab, v, col) => '<div style="display:flex;justify-content:space-between;padding:2px 0"><span style="color:' + (col || 'inherit') + '">' + lab + '</span><b style="color:' + (col || 'inherit') + ';white-space:nowrap">' + v + '</b></div>';
       h += '<div class="card" data-v73d="' + x.k + '" style="cursor:pointer' + (x.bonT ? ';border-color:#a16207' : '') + '"><div style="display:flex;justify-content:space-between;align-items:baseline"><b style="font-size:15px">' + esc(dt(x.k)) + '</b><span class="small">' + x.n + ' livraison' + (x.n > 1 ? 's' : '') + ' ›</span></div>' +
-        ln('💵 Cash ramassé', money(x.cash), '#60a5fa') + ln('− Ta paye' + (x.tips ? ' + pourboires' : ''), money(x.paie + x.tips)) + ln('− 🚗 Frais de livraison', x.frais ? money(x.frais) : '—', '#5eead4') + ln('− 🎁 Bonus', x.bonT ? money(x.bonT) : '—', '#fbbf24') + (x.depT ? ln('− 🧾 Dépenses', v92M(x.depT), '#fca5a5') : '') +
-        ln('− Donné au dispatch', money(x.remisT)) + (x.recuT ? ln('+ Reçu du dispatch', money(x.recuT), '#c4b5fd') : '') +
-        '<div style="display:flex;justify-content:space-between;border-top:1px solid var(--line);margin-top:4px;padding-top:6px;font-weight:800"><span>Reste</span><span style="color:' + (Math.round(x.reste) === 0 ? '#86efac' : x.reste < 0 ? '#c4b5fd' : '#fcd34d') + '">' + (Math.round(x.reste) === 0 ? '0 $ ✓' : x.reste < 0 ? '−' + money(-x.reste) + ' · on te devait' : money(x.reste)) + '</span></div></div>';
+        ln('💵 Cash ramassé', money(x.cash), '#60a5fa') + ln((v73.data.pret ? '− Ta paye → ton prêt' : '− Ta paye') + (x.tips ? ' + pourboires' : ''), money(x.paie + x.tips)) + ln('− 🚗 Frais de livraison', x.frais ? money(x.frais) : '—', '#5eead4') + ln('− 🎁 Bonus', x.bonT ? money(x.bonT) : '—', '#fbbf24') + (x.depT ? ln('− 🧾 Dépenses', v92M(x.depT), '#fca5a5') : '') +
+        ln('− Donné au dispatch', money(x.remisT)) + (x.recuT ? ln('+ Reçu du dispatch', money(x.recuT), '#c4b5fd') : '') + 
+        '<div style="display:' + (v73.data.pret ? 'none' : 'flex') + ';justify-content:space-between;border-top:1px solid var(--line);margin-top:4px;padding-top:6px;font-weight:800"><span>Reste</span><span style="color:' + (Math.round(x.reste) === 0 ? '#86efac' : x.reste < 0 ? '#c4b5fd' : '#fcd34d') + '">' + (Math.round(x.reste) === 0 ? '0 $ ✓' : x.reste < 0 ? '−' + money(-x.reste) + ' · on te devait' : money(x.reste)) + '</span></div></div>';
     });
     h += '<div class="small center" style="margin-bottom:14px">Tes 7 derniers jours. Touche un jour pour le détail.</div>';
   }
