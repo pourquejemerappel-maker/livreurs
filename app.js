@@ -3404,14 +3404,31 @@ function startDons() {
 function drawDons() {
   const box = $('donCard'); if (!box) return;
   const mine = dons.list.filter((d) => isOwner() || d.vers === me.mid || d.vers === DEP(me.mid));
-  if (!mine.length) { box.innerHTML = ''; if ($('donWait')) $('donWait').innerHTML = ''; return; }
+  // v109 : stock envoyé à un livreur pas encore accepté → MOUSSE / Wayne peuvent confirmer pour lui (si son « J'accepte » bloque).
+  const sent = dons.list.filter((d) => d.vers !== me.mid && d.vers !== DEP(me.mid) && !isDep(d.vers) && (isOwner() || d.de === me.mid || d.de === DEP(me.mid) || d.par === me.mid));
+  let sh = '';
+  if (sent.length && (isOwner() || me.role === 'complet')) sh = '<div class="card" style="border-color:#b45309"><div class="label">⏳ Stock envoyé, pas encore accepté</div>' + sent.map((d) => '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line)"><span><b>' + esc(nomDe(d.vers)) + '</b> · ' + qty(d) + '</span><button class="btn ok sm" style="width:auto;padding:8px 10px" data-dforce="' + d.id + '">✓ Il l’a reçu</button></div><div class="err" id="dfErr' + d.id + '"></div>').join('') + '<div class="small">Si le livreur n’arrive pas à toucher « J’accepte », confirme ici pour lui.</div></div>';
+  const bindForce = () => box.querySelectorAll('[data-dforce]').forEach((b) => { b.onclick = async () => {
+    const id = b.dataset.dforce, d = dons.list.find((x) => x.id === id);
+    if (!d || dons.busy) return; dons.busy = true; b.disabled = true;
+    try {
+      const w = writeBatch(db);
+      w.update(doc(db, 'dons', id), { statut: 'ok', repLe: serverTimestamp() });
+      w.set(doc(db, 'stocks', d.vers), Object.assign({ L: increment(d.L || 0), XL: increment(d.XL || 0) }, dkInc(d, 1)), { merge: true });
+      w.set(doc(collection(db, 'mouvements')), { ...dkPick(d), de: d.de || RESERVE, vers: d.vers, L: d.L || 0, XL: d.XL || 0, type: 'don', par: me.mid, note: 'confirmé par ' + me.nom, le: serverTimestamp() });
+      await w.commit();
+    } catch (e) { if ($('dfErr' + id)) $('dfErr' + id).textContent = msg(e); b.disabled = false; }
+    dons.busy = false;
+  }; });
+  if (!mine.length) { box.innerHTML = sh; bindForce(); if ($('donWait')) $('donWait').innerHTML = ''; return; }
   if (isOwner()) {
-    box.innerHTML = '';
+    box.innerHTML = sh; bindForce();
     if ($('donWait')) $('donWait').innerHTML = '<div class="small" style="margin:6px 0">⏳ En attente d’être accepté : ' + mine.map((d) => qty(d) + ' → ' + esc(nomDe(d.vers))).join(' · ') + '</div>';
     return;
   }
   box.innerHTML = mine.map((d) => '<div class="card alert"><div class="label">📦 ' + (d.transfert ? OWNER + ' te donne du stock (de ' + esc(nomDe(d.de)) + ')' : 'Le propriétaire te donne du stock') + '</div><p style="margin:0 0 6px"><b>' + qty(d) + '</b>' + (isDep(d.vers) ? ' au dépôt' : ' sur toi') + (d.de && isDep(d.de) ? ' (pris de ton dépôt)' : '') + '</p><p class="small" style="margin-top:0">Compte avant d’accepter.</p>' +
-    '<div class="err" id="donErr' + d.id + '"></div><div class="two"><button class="btn red" data-don="' + d.id + '|non">Refuser</button><button class="btn ok" data-don="' + d.id + '|ok">J’accepte</button></div></div>').join('');
+    '<div class="err" id="donErr' + d.id + '"></div><div class="two"><button class="btn red" data-don="' + d.id + '|non">Refuser</button><button class="btn ok" data-don="' + d.id + '|ok">J’accepte</button></div></div>').join('') + sh;
+  bindForce();
   box.querySelectorAll('[data-don]').forEach((b) => { b.onclick = async () => {
     const [id, rep] = b.dataset.don.split('|'), d = dons.list.find((x) => x.id === id);
     if (!d || dons.busy) return; dons.busy = true;
@@ -3449,7 +3466,11 @@ function bindDonsLivreur() {
       } else if (d.de !== RESERVE) w.set(doc(db, 'stocks', d.de), Object.assign({ L: increment(d.L || 0), XL: increment(d.XL || 0), via: id }, dkInc(d, 1)), { merge: true });
       await w.commit();
       notifyDispatch(rep === 'ok' ? '📦 ' + me.nom + ' a accepté ' + qty(d) : '📦 ' + me.nom + ' : stock pas reçu (' + qty(d) + ')', d.par !== 'proprietaire' ? d.par : undefined);
-    } catch (e) { if ($('dlErr' + id)) $('dlErr' + id).textContent = msg(e); }
+    } catch (e) {
+      if ($('dlErr' + id)) $('dlErr' + id).textContent = msg(e) + ' — dis-le au dispatch : il peut confirmer pour toi.';
+      try { await setDoc(doc(collection(db, 'mouvements')), { type: 'erreur', de: me.mid, vers: me.mid, L: 0, XL: 0, don: id, err: String((e && (e.code || e.message)) || e).slice(0, 300), v: APP_V, par: me.mid, le: serverTimestamp() }); } catch (e2) {} // v109 : trace pour trouver la cause
+      try { notifyDispatch('⚠️ ' + me.nom + ' n’arrive pas à accepter ' + qty(d) + ' — confirme pour lui (⏳ Stock envoyé)', d.par !== 'proprietaire' ? d.par : undefined); } catch (e3) {}
+    }
     dons.busy = false;
   }; });
 }
@@ -4758,7 +4779,7 @@ async function detteSweep() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 108;
+const APP_V = 109;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
