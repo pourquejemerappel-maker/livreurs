@@ -377,6 +377,14 @@ async function changePwd() {
 // soirees/{…}     : la soirée d'un livreur : demande → load → ouverte (ou refusée / annulée).
 
 const RESERVE = 'reserve';
+// v108 : drinks (bouteilles) — même chemin que L/XL ; paye du livreur inchangée.
+const DK = ['CASAR', 'GRE', 'R1800'], DKN = { CASAR: 'CASAR', GRE: 'GRE', R1800: '1800R' }, DKP = { CASAR: 150, GRE: 100, R1800: 100 };
+const dkN = (o) => (o ? DK.reduce((a, k) => a + (Number(o[k]) || 0), 0) : 0);
+const dkTot = (o) => (o ? DK.reduce((a, k) => a + (Number(o[k]) || 0) * DKP[k], 0) : 0);
+const dkTxt = (o) => DK.filter((k) => o && o[k]).map((k) => o[k] + ' ' + DKN[k]).join(' · ');
+const dkPick = (o) => { const r = {}; DK.forEach((k) => { const v = Math.round(Number(o && o[k]) || 0); if (v) r[k] = v; }); return r; };
+const dkRowH = (k, v, attr, prix) => '<div style="display:flex;align-items:center;justify-content:space-between;margin:6px 0"><span style="font-weight:800;white-space:nowrap">' + DKN[k] + (prix ? ' <small style="color:var(--muted);font-weight:400">' + DKP[k] + ' $</small>' : '') + '</span><span style="display:flex;align-items:center;gap:8px"><button class="btn ghost" type="button" style="width:44px;height:40px;padding:0;margin:0;font-size:20px" ' + attr + '="' + k + '" data-d="-1">−</button><b style="min-width:28px;text-align:center;font-size:20px' + (v ? ';color:#c084fc' : '') + '">' + v + '</b><button class="btn ghost" type="button" style="width:44px;height:40px;padding:0;margin:0;font-size:20px" ' + attr + '="' + k + '" data-d="1">+</button></span></div>';
+const dkInc = (o, sg) => { const r = {}; DK.forEach((k) => { const v = Math.round(Number(o && o[k]) || 0); if (v) r[k] = increment(sg * v); }); return r; };
 // Le dispatch complet (MOUSSE) a deux piles : ce qu'il a sur lui, et son dépôt (ce qu'il garde ailleurs).
 const DEP = (id) => id + '-depot';
 const isDep = (id) => /-depot$/.test(id || '');
@@ -384,7 +392,7 @@ const ACTIVES = ['demande', 'load', 'ouverte'];
 let stocks = {}, soirees = {}, mySoiree = null, mvts = [];
 const nomDe = (id) => (id === RESERVE ? 'Réserve' : id === 'proprietaire' ? OWNER : isDep(id) ? 'Dépôt de ' + nomDe(id.replace(/-depot$/, '')) : (team[id] && team[id].nom) || id);
 const hhmm = (ts) => { const d = ts && ts.toDate ? ts.toDate() : (ts ? new Date(ts) : null); return d ? d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0') : ''; };
-const qty = (o) => (o.L || 0) + ' L · ' + (o.XL || 0) + ' XL';
+const qty = (o) => (o.L || 0) + ' L · ' + (o.XL || 0) + ' XL' + (dkN(o) ? ' · 🍾 ' + dkTxt(o) : '');
 
 function startLive() {
   finState.team = null; finState.me = null; setTimeout(initFin, 0);
@@ -475,9 +483,9 @@ function renderDirect() {
     if ((isOwner() || me.role === 'complet') && cid) {
       const a = st(cid), d = st(DEP(cid)), moi = cid === me.mid;
       // v106 : une petite ligne « sur moi » (le dépôt reste dans 📦 Stock)
-      bar.innerHTML = '<div class="v106me">📦 ' + (moi ? 'Sur moi' : esc(nomDe(cid)) + ' (sur lui)') + ' : <b>' + (a.L || 0) + ' L · ' + (a.XL || 0) + ' XL</b></div>';
+      bar.innerHTML = '<div class="v106me">📦 ' + (moi ? 'Sur moi' : esc(nomDe(cid)) + ' (sur lui)') + ' : <b>' + (a.L || 0) + ' L · ' + (a.XL || 0) + ' XL' + (dkN(a) ? ' · 🍾 ' + esc(dkTxt(a)) : '') + '</b></div>';
       bar.classList.remove('hide');
-    } else if (isStaff() && me.mid) { const a = st(me.mid); bar.innerHTML = '<div class="v106me">📦 Sur moi : <b>' + (a.L || 0) + ' L · ' + (a.XL || 0) + ' XL</b></div>'; bar.classList.remove('hide'); } // v106 : lost aussi
+    } else if (isStaff() && me.mid) { const a = st(me.mid); bar.innerHTML = '<div class="v106me">📦 Sur moi : <b>' + (a.L || 0) + ' L · ' + (a.XL || 0) + ' XL' + (dkN(a) ? ' · 🍾 ' + esc(dkTxt(a)) : '') + '</b></div>'; bar.classList.remove('hide'); } // v106 : lost aussi
     else bar.classList.add('hide');
   }
   const list = Object.keys(soirees).map((id) => Object.assign({ id }, soirees[id])).sort((a, b) => ((a.demandeLe && a.demandeLe.seconds) || 0) - ((b.demandeLe && b.demandeLe.seconds) || 0));
@@ -610,6 +618,9 @@ function renderStock() {
   document.querySelectorAll('#giveFrom button').forEach((b) => { b.onclick = () => { give.from = b.dataset.id; give.to = null; renderStock(); }; });
   document.querySelectorAll('#giveTo button').forEach((b) => { b.onclick = () => { give.to = b.dataset.id; renderStock(); }; });
   $('gL').textContent = give.L; $('gXL').textContent = give.XL;
+  { let gd = $('gDk'); if (!gd) { const g0 = $('gXL').closest('.step'); if (g0 && g0.parentNode) { gd = document.createElement('div'); gd.id = 'gDk'; g0.parentNode.insertBefore(gd, g0.nextSibling); } } // v108 : drinks
+    if (gd) { gd.innerHTML = '<div class="small" style="margin:6px 0 4px;color:#d8b4fe;font-weight:800">🍾 Drinks</div>' + DK.map((k) => dkRowH(k, give[k] || 0, 'data-gk', false)).join('');
+      gd.querySelectorAll('[data-gk]').forEach((b) => { b.onclick = () => { give[b.dataset.gk] = Math.max(0, (give[b.dataset.gk] || 0) + Number(b.dataset.d)); $('gErr').textContent = ''; renderStock(); }; }); } }
   $('gGo').textContent = (me.role === 'limite' ? 'Retourner' : me.role === 'complet' && (give.to === me.mid || give.to === DEP(me.mid)) ? 'Déplacer' : 'Donner') + (give.to ? ' → ' + lbl(give.to) : '');
   $('mvts').innerHTML = mvts.map((m) => m.type === 'correction' ? hhmm(m.le) + ' · ✏️ ' + esc(nomDe(m.de)) + ' corrigé : ' + qty(m.avant || {}) + ' → ' + qty(m.apres || {}) + ' · par ' + esc(nomDe(m.par)) : hhmm(m.le) + ' · ' + esc(nomDe(m.de)) + ' → ' + esc(nomDe(m.vers)) + ' : ' + qty(m) + (m.type === 'load' ? ' (load)' : m.type === 'recharge' ? ' (recharge)' : m.type === 'annulation' ? ' (livraison annulée' + (m.client ? ' : ' + esc(m.client) : '') + ')' : m.type === 'ajustement' ? ' (livraison ajustée' + (m.client ? ' : ' + esc(m.client) : '') + ')' : '') + (m.par && m.par !== m.de ? ' · par ' + esc(nomDe(m.par)) : '')).join('<br>') || 'Aucun mouvement pour l’instant.';
 }
@@ -617,37 +628,37 @@ document.querySelectorAll('#giveCard .step button').forEach((b) => { b.onclick =
 $('gGo').onclick = async () => {
   $('gErr').textContent = '';
   if (!give.to) return ($('gErr').textContent = 'Choisis à qui.');
-  if (!give.L && !give.XL) return ($('gErr').textContent = 'Mets une quantité.');
+  if (!give.L && !give.XL && !dkN(give)) return ($('gErr').textContent = 'Mets une quantité.');
   const src = give.from || giveSources()[0];
-  if (src !== RESERVE && (give.L > (st(src).L || 0) || give.XL > (st(src).XL || 0))) return ($('gErr').textContent = 'Tu n’as que ' + qty(st(src)) + '.');
+  if (src !== RESERVE && (give.L > (st(src).L || 0) || give.XL > (st(src).XL || 0) || DK.some((k) => (give[k] || 0) > (st(src)[k] || 0)))) return ($('gErr').textContent = 'Tu n’as que ' + qty(st(src)) + '.');
   $('gGo').disabled = true;
   try {
     // v24 : à un livreur → il doit accepter. Le stock sort tout de suite de la source (il y retourne s'il refuse).
     if (team[give.to] && team[give.to].role === 'livreur') {
       const w = writeBatch(db);
-      w.set(doc(collection(db, 'dons')), { de: src, vers: give.to, L: give.L, XL: give.XL, par: me.mid, statut: 'attente', le: serverTimestamp() });
-      if (src !== RESERVE) w.set(doc(db, 'stocks', src), { L: increment(-give.L), XL: increment(-give.XL) }, { merge: true });
+      w.set(doc(collection(db, 'dons')), Object.assign({ de: src, vers: give.to, L: give.L, XL: give.XL, par: me.mid, statut: 'attente', le: serverTimestamp() }, dkPick(give)));
+      if (src !== RESERVE) w.set(doc(db, 'stocks', src), Object.assign({ L: increment(-give.L), XL: increment(-give.XL) }, dkInc(give, -1)), { merge: true });
       await w.commit();
       notifyMsg(give.to, '📦 ' + nomDe(me.mid) + ' te donne ' + qty(give) + ' — accepte dans Gotham');
-      give.L = 0; give.XL = 0; renderStock(); $('gGo').disabled = false; return;
+      give.L = 0; give.XL = 0; DK.forEach((k) => { give[k] = 0; }); renderStock(); $('gGo').disabled = false; return;
     }
     // v23 : ce que le propriétaire donne à MOUSSE (sur lui ou au dépôt) attend que MOUSSE l'accepte.
     const toComplet = isOwner() && (isDep(give.to) || (team[give.to] && team[give.to].role === 'complet'));
     if (toComplet) {
       const w0 = writeBatch(db);
-      w0.set(doc(collection(db, 'dons')), { de: src, vers: give.to, L: give.L, XL: give.XL, par: me.mid, statut: 'attente', le: serverTimestamp() });
-      if (src !== RESERVE) w0.set(doc(db, 'stocks', src), { L: increment(-give.L), XL: increment(-give.XL) }, { merge: true }); // ex. du dépôt de MOUSSE vers MOUSSE
+      w0.set(doc(collection(db, 'dons')), Object.assign({ de: src, vers: give.to, L: give.L, XL: give.XL, par: me.mid, statut: 'attente', le: serverTimestamp() }, dkPick(give)));
+      if (src !== RESERVE) w0.set(doc(db, 'stocks', src), Object.assign({ L: increment(-give.L), XL: increment(-give.XL) }, dkInc(give, -1)), { merge: true }); // ex. du dépôt de MOUSSE vers MOUSSE
       await w0.commit();
       const qui = isDep(give.to) ? give.to.replace(/-depot$/, '') : give.to;
       notifyDispatch('📦 Le propriétaire te donne ' + qty(give) + (isDep(give.to) ? ' (au dépôt)' : isDep(src) ? ' (pris de ton dépôt)' : '') + ' — accepte dans Gotham', qui);
-      give.L = 0; give.XL = 0; renderStock(); $('gGo').disabled = false; return;
+      give.L = 0; give.XL = 0; DK.forEach((k) => { give[k] = 0; }); renderStock(); $('gGo').disabled = false; return;
     }
     const b = writeBatch(db);
-    if (src !== RESERVE) b.set(doc(db, 'stocks', src), { L: increment(-give.L), XL: increment(-give.XL) }, { merge: true });
-    b.set(doc(db, 'stocks', give.to), { L: increment(give.L), XL: increment(give.XL) }, { merge: true });
-    b.set(doc(collection(db, 'mouvements')), { de: src, vers: give.to, L: give.L, XL: give.XL, type: me.role === 'limite' ? 'retour' : (isDep(src) || isDep(give.to)) && !isOwner() ? 'depot' : 'don', par: me.mid, le: serverTimestamp() });
+    if (src !== RESERVE) b.set(doc(db, 'stocks', src), Object.assign({ L: increment(-give.L), XL: increment(-give.XL) }, dkInc(give, -1)), { merge: true });
+    b.set(doc(db, 'stocks', give.to), Object.assign({ L: increment(give.L), XL: increment(give.XL) }, dkInc(give, 1)), { merge: true });
+    b.set(doc(collection(db, 'mouvements')), { ...dkPick(give), de: src, vers: give.to, L: give.L, XL: give.XL, type: me.role === 'limite' ? 'retour' : (isDep(src) || isDep(give.to)) && !isOwner() ? 'depot' : 'don', par: me.mid, le: serverTimestamp() });
     await b.commit();
-    give.L = 0; give.XL = 0; renderStock();
+    give.L = 0; give.XL = 0; DK.forEach((k) => { give[k] = 0; }); renderStock();
   } catch (e) { $('gErr').textContent = msg(e); }
   $('gGo').disabled = false;
 };
@@ -866,7 +877,7 @@ const hm = (ms) => { const d = new Date(ms); return d.getHours() + ':' + String(
 const lateTag = (m) => (m < 0 ? '<span class="small" style="color:var(--cash)">−' + (-m) + ' min</span>' : m > 10 ? '<span class="late">+' + m + ' min retard</span>' : '<span class="small">+' + m + ' min</span>');
 
 // ---------- Prix et paiement ----------
-const totalOf = (o) => (o.L || 0) * cfg.prixL + (o.XL || 0) * cfg.prixXL + (o.frais || 0);
+const totalOf = (o) => (o.L || 0) * cfg.prixL + (o.XL || 0) * cfg.prixXL + dkTot(o) + (o.frais || 0);
 function payTag(c) { const p0 = prive[c.id] || {}; return payTag0(c) + (p0.padPart ? '<span class="pay p-int" style="background:#374151;color:#e5e7eb">🧾 PAD ' + p0.padPart + ' $' + (c.padRef ? ' · ' + esc(c.padRef) : '') + '</span>' : ''); }
 function payTag0(c) {
   const p = prive[c.id] || {};
@@ -882,13 +893,13 @@ function payTag0(c) {
 // ---------- Créer une commande (dispatch) ----------
 let NF = null; // formulaire en cours
 const nf = { timer: null, seq: 0, sugs: [] };
-function newOrder() { NF = { client: '', tel: '', q: '', pick: null, L: 1, XL: 0, frais: 0, meth: 'cash', recu: false, cashPart: 0, note: '', plus: false, more: false, opts: null, busy: false, payTxt: '', refs: [''], rab: null, rabOpen: false }; nfSync(NF); renderNew(); }
+function newOrder() { NF = { client: '', tel: '', q: '', pick: null, L: 1, XL: 0, CASAR: 0, GRE: 0, R1800: 0, dkOpen: false, frais: 0, meth: 'cash', recu: false, cashPart: 0, note: '', plus: false, more: false, opts: null, busy: false, payTxt: '', refs: [''], rab: null, rabOpen: false }; nfSync(NF); renderNew(); }
 // ---------- v101 : paiement en mots-clés ----------
 // Ce qui dépasse le prix = frais du livreur (sa paye) ; il manque → bloqué, ou 🏷️ rabais (combien + pourquoi, pris sur la part de Wayne).
 const NF_KEY = (w) => (/^(pad|terminal)$/.test(w) ? 'pad' : /^(emt|imt|interac|int|virement|etransfer|e-transfer)$/.test(w) ? 'emt' : /^(crypto|cryptos|btc|eth|usdt|usdc|bitcoin)$/.test(w) ? 'cry' : /^(cash|comptant|cache|cach|cashe)$/.test(w) ? 'cash' : null);
 function nfParse(f) {
   const txt = String(f.payTxt || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-  const base = f.base != null ? f.base : (f.L || 0) * cfg.prixL + (f.XL || 0) * cfg.prixXL, rab = f.rab ? f.rab.m : 0, need = Math.max(0, base - rab);
+  const base = f.base != null ? f.base : (f.L || 0) * cfg.prixL + (f.XL || 0) * cfg.prixXL + dkTot(f), rab = f.rab ? f.rab.m : 0, need = Math.max(0, base - rab);
   const r = { cash: 0, emt: 0, cry: 0, pad: 0, recu: false, base, rab, need, sum: 0, frais: 0, manque: 0, mode: '', err: '', ok: false, empty: !txt.trim() };
   if (r.empty) { r.err = 'Écris comment le client paie (ex. 150 cash).'; return r; }
   const toks = txt.replace(/\$/g, ' ').replace(/[,+;:/]/g, ' ').split(/\s+/).filter(Boolean), bad = [];
@@ -960,7 +971,7 @@ function nfPayHtml(f) {
       '<div style="margin:2px 0 8px">' + ['Client fidèle', 'Retard', 'Erreur de commande'].map((x) => '<button type="button" class="btn ghost sm" data-nfrabc="' + esc(x) + '" style="width:auto;margin:0 6px 6px 0">' + x + '</button>').join('') + '</div>' +
       '<div class="err" id="nfRabErr"></div><div class="two"><button class="btn ghost" type="button" id="nfRabNo">Annuler</button><button class="btn ok" type="button" id="nfRabOk">OK</button></div></div>';
   }
-  if (r.ok) h += '<div class="small" style="margin:4px 0 8px;color:var(--cash);font-weight:700">✓ ' + r.sum + ' $' + (r.rab ? ' + ' + r.rab + ' $ rabais' : '') + ' = prix ' + qtyTxt({ L: f.L, XL: f.XL }) + ' (' + r.base + ' $)' + (r.frais ? ' · 🚗 +' + r.frais + ' $ de frais pour le livreur' : '') + '</div>';
+  if (r.ok) h += '<div class="small" style="margin:4px 0 8px;color:var(--cash);font-weight:700">✓ ' + r.sum + ' $' + (r.rab ? ' + ' + r.rab + ' $ rabais' : '') + ' = prix ' + qtyTxt(Object.assign({ L: f.L, XL: f.XL }, dkPick(f))) + ' (' + r.base + ' $)' + (r.frais ? ' · 🚗 +' + r.frais + ' $ de frais pour le livreur' : '') + '</div>';
   else if (!r.empty) h += '<div class="small" style="margin:4px 0 8px;color:var(--danger);font-weight:700">' + esc(r.err) + '</div>' + (r.manque && !f.rabOpen && !f.rab ? '<button class="btn ghost" type="button" id="nfRabOpen" style="border:2px solid #fb923c;color:#fdba74;margin-bottom:8px">🏷️ Faire un rabais</button>' : '');
   else h += '<div class="small" style="margin:2px 0 8px">Mots : cash · emt · crypto · reçu · reste — ex. « 130 cash 20 emt », « emt recu »</div>';
   return h;
@@ -980,7 +991,7 @@ function nfPayBind(f) {
   if ($('nfRabNo')) $('nfRabNo').onclick = () => { f.rabOpen = false; nfPayDraw(f); };
   if ($('nfRabOk')) $('nfRabOk').onclick = () => {
     const m = Math.round(Number(String(f.rabM != null ? f.rabM : (f.pay && f.pay.manque) || '').replace(',', '.').replace(/[^0-9.]/g, '')) || 0), r = String(f.rabR || '').trim();
-    const base = (f.L || 0) * cfg.prixL + (f.XL || 0) * cfg.prixXL;
+    const base = (f.L || 0) * cfg.prixL + (f.XL || 0) * cfg.prixXL + dkTot(f);
     if (!(m > 0 && m <= base)) { $('nfRabErr').textContent = 'Écris le montant du rabais (1 à ' + base + ' $).'; return; }
     if (r.length < 3) { $('nfRabErr').textContent = 'Écris pourquoi (obligatoire).'; return; }
     f.rab = { m, r: r.slice(0, 120) }; f.rabOpen = false; nfPayDraw(f);
@@ -997,6 +1008,9 @@ function renderNew() {
     '<input id="nfAdr" placeholder="Adresse (ex. 5000 jean-talon)" autocomplete="off" value="' + esc(f.q) + '"><div id="nfSugs"></div>' +
     '<div class="step"><span>L</span><button data-k="L" data-d="-1">−</button><div class="v">' + f.L + '</div><button data-k="L" data-d="1">+</button>' +
     '<span style="margin-left:10px">XL</span><button data-k="XL" data-d="-1">−</button><div class="v">' + f.XL + '</div><button data-k="XL" data-d="1">+</button></div>' +
+    (f.dkOpen || dkN(f) ? '<div style="border:1px solid #6b21a8;background:#140c1f;border-radius:12px;padding:8px 10px;margin:2px 0 10px"><div style="display:flex;justify-content:space-between;font-size:13px;font-weight:800;color:#d8b4fe;margin-bottom:4px"><span>🍾 Drinks</span><button class="linkbtn" id="nfDkX" style="color:#d8b4fe">✕</button></div>' +
+      DK.map((k) => dkRowH(k, f[k] || 0, 'data-dkk', true)).join('') + '</div>'
+      : '<button class="btn ghost" id="nfDk" style="border:1px dashed #6b21a8;color:#d8b4fe;margin:2px 0 10px;padding:9px">🍾 Drink +</button>') +
     // v101 : une seule case en mots-clés (« 130 cash 20 emt », « emt recu », « 100 cash reste crypto »).
     '<div class="small" style="margin-bottom:4px">Comment le client paie ?</div>' +
     '<input id="nfPayTxt" placeholder="ex. 150 cash · emt · 200 cash 100 emt recu" autocomplete="off" autocapitalize="off" spellcheck="false" value="' + esc(f.payTxt || '') + '" style="font-size:20px;font-weight:800">' +
@@ -1011,7 +1025,10 @@ function renderNew() {
   on('nfNote', 'oninput', (e) => { f.note = e.target.value; });
   on('nfCancel', 'onclick', () => { NF = null; renderNew(); });
   on('nfKeep', 'onclick', () => saveOrder(null));
-  document.querySelectorAll('#cmdNew .step button').forEach((b) => { b.onclick = () => { f[b.dataset.k] = Math.max(0, f[b.dataset.k] + Number(b.dataset.d)); f.opts = null; nfSync(f); renderNew(); computeOpts(); }; });
+  on('nfDk', 'onclick', () => { f.dkOpen = true; renderNew(); });
+  document.querySelectorAll('#cmdNew [data-dkk]').forEach((b) => { b.onclick = (e) => { e.preventDefault(); const k = b.dataset.dkk; f[k] = Math.max(0, (f[k] || 0) + Number(b.dataset.d)); f.opts = null; nfSync(f); renderNew(); computeOpts(); }; });
+  on('nfDkX', 'onclick', (e) => { e.preventDefault(); f.dkOpen = false; DK.forEach((k) => { f[k] = 0; }); f.opts = null; nfSync(f); renderNew(); computeOpts(); });
+  document.querySelectorAll('#cmdNew .step button').forEach((b) => { b.onclick = () => { f[b.dataset.k] = Math.max(0, (f[b.dataset.k] || 0) + Number(b.dataset.d)); f.opts = null; nfSync(f); renderNew(); computeOpts(); }; });
   on('nfPayTxt', 'oninput', (e) => { f.payTxt = e.target.value; nfPayDraw(f); });
   nfPayBind(f);
   if (focusId && $(focusId) && focusId.indexOf('nf') === 0) { const el = $(focusId); el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) {} }
@@ -1081,15 +1098,15 @@ function drawNfSugs() {
 }
 
 // Options : pour chaque livreur en service, à la fin de sa file, ou « sur son chemin » (détour ≤ 10 min).
-function stockLeft(mid) { const s = st(mid); const q = queueOf(mid); return { L: (s.L || 0) - q.reduce((a, c) => a + (c.L || 0), 0), XL: (s.XL || 0) - q.reduce((a, c) => a + (c.XL || 0), 0) }; }
+function stockLeft(mid) { const s = st(mid); const q = queueOf(mid); const r = { L: (s.L || 0) - q.reduce((a, c) => a + (c.L || 0), 0), XL: (s.XL || 0) - q.reduce((a, c) => a + (c.XL || 0), 0) }; DK.forEach((k) => { r[k] = (s[k] || 0) - q.reduce((a, c) => a + (c[k] || 0), 0); }); return r; }
 async function optionsFor(o, skipId) {
   const X = pos(o);
   const people = Object.values(soirees).filter((s) => working(s) && !isUberMid(s.mid) && (o.source !== 'site' || siteMids().includes(s.mid))); // v76 : commande du site → livreurs du test seulement
   const cand = [];
   people.forEach((s) => {
     const q = queueOf(s.mid).filter((c) => c.id !== skipId), plan = planOf(q);
-    const left = stockLeft(s.mid); if (skipId && cmds[skipId] && cmds[skipId].livreur === s.mid) { left.L += cmds[skipId].L || 0; left.XL += cmds[skipId].XL || 0; }
-    const ok = left.L >= (o.L || 0) && left.XL >= (o.XL || 0);
+    const left = stockLeft(s.mid); if (skipId && cmds[skipId] && cmds[skipId].livreur === s.mid) { left.L += cmds[skipId].L || 0; left.XL += cmds[skipId].XL || 0; DK.forEach((k) => { left[k] += cmds[skipId][k] || 0; }); }
+    const ok = left.L >= (o.L || 0) && left.XL >= (o.XL || 0) && DK.every((k) => (left[k] || 0) >= (o[k] || 0));
     const start = pos(s.dernier) || pos(s) || X; // v45 : file vide = part de sa dernière livraison (sinon du check-in)
     const lastPos = q.length ? pos(q[q.length - 1]) : start;
     const endBase = q.length ? plan[plan.length - 1] + SUR_PLACE * 60000 + MARGE * 60000 : Date.now() + MARGE1 * 60000;
@@ -1113,14 +1130,14 @@ async function optionsFor(o, skipId) {
   return cand;
 }
 async function computeOpts() {
-  if (!NF || !NF.pick || !(NF.L || NF.XL)) { if (NF) { NF.opts = null; drawAssign(); } return; }
+  if (!NF || !NF.pick || !(NF.L || NF.XL || dkN(NF))) { if (NF) { NF.opts = null; drawAssign(); } return; }
   const f = NF; f.opts = 'calc'; drawAssign();
-  const o = await optionsFor({ lat: f.pick.lat, lon: f.pick.lon, L: f.L, XL: f.XL });
+  const o = await optionsFor(Object.assign({ lat: f.pick.lat, lon: f.pick.lon, L: f.L, XL: f.XL }, dkPick(f)));
   if (NF === f) { f.opts = o; drawAssign(); }
 }
 function optLine(c, best, i) {
   const title = c.kind === 'chemin' ? '🛣️ ' + esc(c.nom) + ' — sur son chemin' : esc(c.nom) + (c.avant ? ' — à la fin de sa file' : ' — libre');
-  const det = !c.ok ? 'pas assez de stock (' + c.left.L + ' L, ' + c.left.XL + ' XL)' : c.kind === 'chemin' ? 'entre ' + esc(c.apres) + ' et ' + esc(c.avantDe) + ' · détour +' + c.detour + ' min · arriverait ~' + hm(c.arr) : 'arriverait ~' + hm(c.arr) + (c.avant ? ' · après ' + c.avant + ' commande' + (c.avant > 1 ? 's' : '') : '');
+  const det = !c.ok ? 'pas assez de stock (' + c.left.L + ' L, ' + c.left.XL + ' XL' + (dkN(c.left) ? ', 🍾 ' + dkTxt(c.left) : '') + ')' : c.kind === 'chemin' ? 'entre ' + esc(c.apres) + ' et ' + esc(c.avantDe) + ' · détour +' + c.detour + ' min · arriverait ~' + hm(c.arr) : 'arriverait ~' + hm(c.arr) + (c.avant ? ' · après ' + c.avant + ' commande' + (c.avant > 1 ? 's' : '') : '');
   return '<div class="sugg' + (best ? ' best' : '') + (c.kind === 'chemin' ? ' road' : '') + '"><div><b>' + title + '</b><div class="t">' + det + '</div></div><button class="btn ' + (best ? 'ok' : 'ghost') + ' sm" data-o="' + i + '" ' + (c.ok ? '' : 'disabled') + '>' + (c.kind === 'chemin' ? 'Insérer' : 'Assigner') + '</button></div>';
 }
 function drawAssign() {
@@ -1150,7 +1167,7 @@ async function saveOrder(opt) {
   const f = NF; if (!f || f.busy) return;
   $('nfErr').textContent = '';
   if (!f.q.trim() && !(opt && opt.type === 'pickup')) return ($('nfErr').textContent = 'Écris l’adresse.');
-  if (!f.L && !f.XL) return ($('nfErr').textContent = 'Mets au moins 1 L ou 1 XL.');
+  if (!f.L && !f.XL && !dkN(f)) return ($('nfErr').textContent = 'Mets au moins 1 L, 1 XL ou 1 drink.');
   f.busy = true;
   try {
     // v101 : paiement en mots-clés
@@ -1171,6 +1188,7 @@ async function saveOrder(opt) {
     const code = newCode();
     const data = { test: isTestName(f.client), suivi: code, client: f.client.trim() || 'Client', tel: f.tel.trim(), adresse: f.q.trim() || 'Pick-up', L: f.L, XL: f.XL, frais: f.frais, note: f.note.trim(),
       encaisser, paye: recu && (mode === 'int' || mode === 'cry'), bloque: !recu, statut: 'attente', livreur: null, retard: 0, creeLe: serverTimestamp(), creePar: myMid(), paieMode: mode };
+    Object.assign(data, dkPick(f)); // v108
     if (R.length) { data.emtRef = R[0]; if (R.length > 1) data.emtRefs2 = R.slice(1); }
     if (PR) data.padRef = PR;
     if (f.rab) Object.assign(data, { rabais: f.rab.m, rabaisRaison: f.rab.r, rabaisPar: me.nom || OWNER });
@@ -1276,7 +1294,7 @@ function pillRow(s) {
   if (s.recharge) st += ' · 📦 recharge';
   const low = seeStock && left.L < 2;
   return '<div class="v106r' + (on ? ' on' : '') + '" data-pill="' + s.mid + '"><span class="dt" style="background:' + dot + '"></span><div class="v106n"><b>' + (isUberMid(s.mid) ? '🚕 ' : '') + esc(s.nom) + '</b><div class="v106s">' + (isUberMid(s.mid) ? esc(st) : st) + (q.length > 1 ? ' · ' + q.length + ' cmd' : '') + '</div></div>' +
-    (seeStock ? '<div class="v106k' + (low ? ' low' : '') + '">' + left.L + ' L' + (left.XL ? '<span> · ' + left.XL + ' XL</span>' : '') + '</div>' : '') + '<span class="v106c">' + (on ? '▴' : '›') + '</span></div>';
+    (seeStock ? '<div class="v106k' + (low ? ' low' : '') + '">' + left.L + ' L' + (left.XL ? '<span> · ' + left.XL + ' XL</span>' : '') + (dkN(left) > 0 ? '<span style="color:#d8b4fe"> · 🍾 ' + dkN(left) + '</span>' : '') + '</div>' : '') + '<span class="v106c">' + (on ? '▴' : '›') + '</span></div>';
 }
 function pillOf(s) {
   const q = queueOf(s.mid), q0 = q[0], plan = planOf(q), left = stockLeft(s.mid);
@@ -1373,7 +1391,7 @@ function renderQueues() {
   renderFocus();
   if (NF && $('nfAssign')) drawAssign(); // v27 : les boutons Uber / pick-up suivent la pause
 }
-const qtyTxt = (c) => [c.L ? c.L + ' L' : '', c.XL ? c.XL + ' XL' : ''].filter(Boolean).join(' · ');
+const qtyTxt = (c) => [c.L ? c.L + ' L' : '', c.XL ? c.XL + ' XL' : '', dkN(c) ? '🍾 ' + dkTxt(c) : ''].filter(Boolean).join(' · ');
 let livreesSoir = 0;
 setInterval(() => { if (me && (isOwner() || isStaff()) && curTab === 'direct' && !fx.id) renderQueues(); }, 30000);
 function msgBox(c, eta) {
@@ -1451,9 +1469,9 @@ const mapsUrl = (c) => { const a = String(c.adresse || '').trim(); const ok = a 
 //  4. « 💵 X $ cash reçu ? » + l'EMT / crypto que le dispatch confirme (Reçu · Pas reçu · Dette) → « Tu peux donner » → Commande suivante.
 const lv = { panel: null, for: null, step: 'cmd', L: 0, XL: 0, pay: '', p: null, cashOk: false, ok: false, err: '', busy: false, waitDig: false };
 const LV_KEY = 'gothamLv';
-function lvSave() { try { localStorage.setItem(LV_KEY, JSON.stringify({ for: lv.for, step: lv.step, p: lv.p, cashOk: lv.cashOk, ok: lv.ok, L: lv.L, XL: lv.XL })); } catch (e) {} }
+function lvSave() { try { localStorage.setItem(LV_KEY, JSON.stringify({ for: lv.for, step: lv.step, p: lv.p, cashOk: lv.cashOk, ok: lv.ok, L: lv.L, XL: lv.XL, CASAR: lv.CASAR || 0, GRE: lv.GRE || 0, R1800: lv.R1800 || 0 })); } catch (e) {} }
 function lvLoad(id) { try { const x = JSON.parse(localStorage.getItem(LV_KEY) || 'null'); if (x && x.for === id) return x; } catch (e) {} return null; }
-const totNow = (c, L, XL) => (c && c.source === 'site' && c.siteTot != null ? Number(c.siteTot) : L * cfg.prixL + XL * cfg.prixXL + (Number(c.frais) || 0)); // v76 : commande du site = prix du site
+const totNow = (c, L, XL, D) => (c && c.source === 'site' && c.siteTot != null ? Number(c.siteTot) : L * cfg.prixL + XL * cfg.prixXL + dkTot(D || c) + (Number(c.frais) || 0)); // v76 : commande du site = prix du site
 const dueOf = (c) => (c.bloque ? totNow(c, c.L || 0, c.XL || 0) : Math.max(0, Number(c.encaisser) || 0));
 // v68 : EMT/crypto déjà reçu avant la livraison (commande mix/EMT confirmée à la création).
 const dejaOf = (c) => (c.bloque ? 0 : Math.max(0, totNow(c, c.L || 0, c.XL || 0) - (Number(c.encaisser) || 0)));
@@ -1494,7 +1512,7 @@ function myOrdersHtml(s) {
     '<p class="small" style="margin-bottom:0">Départ : ' + esc(s.adresse || '') + '</p></details>';
   if (!myCmds.length) return '<div class="card center" style="padding:28px 14px"><div style="font-size:38px">🌙</div><div style="font-size:18px;font-weight:700;margin:8px 0 4px">Pas de commande pour l’instant</div><div class="small">Le dispatch t’en enverra une ici.</div></div>' + soir + venteHtml(s) + finCard(s);
   const c = myCmds[0];
-  if (lv.for !== c.id) { const x = lvLoad(c.id); Object.assign(lv, { for: c.id, tOk: false, panel: null, step: 'cmd', L: c.L || 0, XL: c.XL || 0, pay: '', p: null, cashOk: false, ok: false, err: '', busy: false, waitDig: false }, x || {}); }
+  if (lv.for !== c.id) { const x = lvLoad(c.id); Object.assign(lv, { for: c.id, tOk: false, panel: null, step: 'cmd', L: c.L || 0, XL: c.XL || 0, CASAR: c.CASAR || 0, GRE: c.GRE || 0, R1800: c.R1800 || 0, pay: '', p: null, cashOk: false, ok: false, err: '', busy: false, waitDig: false }, x || {}); }
   const dp = c.demandePaie;
   // Le dispatch vient de répondre à l'EMT / crypto ?
   if (dp) lv.waitDig = true;
@@ -1518,13 +1536,14 @@ function myOrdersHtml(s) {
   } else if (!dp && lv.step === 'cmd') {
     const others = myCmds.slice(1), maxL = (mine.L || 0) - others.reduce((a, x) => a + (x.L || 0), 0), maxXL = (mine.XL || 0) - others.reduce((a, x) => a + (x.XL || 0), 0);
     const row = (k, mx) => c.source === 'site' ? '<div class="lvCtr"><div style="flex:1;text-align:center"><span>' + (c[k] || 0) + '</span> ' + k + '</div></div>' : '<div class="lvCtr"><button data-lq="' + k + '|-1">−</button><div><span>' + lv[k] + '</span> ' + k + '</div><button data-lq="' + k + '|1"' + (!c.test && lv[k] >= mx ? ' style="opacity:.3"' : '') + '>+</button></div>';
-    if (c.source === 'site') { lv.L = c.L || 0; lv.XL = c.XL || 0; }
-    const tot = totNow(c, lv.L, lv.XL);
-    h += '<span class="lvState lvSt2">📍 Sur place · ' + esc(c.client) + '</span><div class="lvQ">' + (c.source === 'site' ? 'Le client veut :' : 'Le client veut quoi ?') + '</div>' + row('L', maxL) + row('XL', maxXL) +
+    if (c.source === 'site') { lv.L = c.L || 0; lv.XL = c.XL || 0; DK.forEach((k) => { lv[k] = c[k] || 0; }); }
+    const tot = totNow(c, lv.L, lv.XL, lv);
+    const dkRow = c.source === 'site' ? '' : '<div style="display:flex;gap:6px;margin:0 0 8px">' + DK.map((k) => { const mxk = (mine[k] || 0) - others.reduce((a, x) => a + (x[k] || 0), 0); return '<div style="flex:1;background:#111827;border-radius:12px;padding:6px;text-align:center' + (lv[k] ? ';outline:2px solid #a855f7' : '') + '"><div style="font-size:13px;font-weight:900;color:#e9d5ff">🍾 ' + DKN[k] + '</div><div class="small">' + DKP[k] + ' $</div><div style="display:flex;align-items:center;justify-content:space-between;margin-top:4px"><button class="btn ghost" style="width:34px;padding:6px 0" data-lq="' + k + '|-1">−</button><b style="font-size:20px">' + (lv[k] || 0) + '</b><button class="btn ghost" style="width:34px;padding:6px 0" data-lq="' + k + '|1"' + (!c.test && (lv[k] || 0) >= mxk ? ' disabled' : '') + '>+</button></div></div>'; }).join('') + '</div>';
+    h += '<span class="lvState lvSt2">📍 Sur place · ' + esc(c.client) + '</span><div class="lvQ">' + (c.source === 'site' ? 'Le client veut :' : 'Le client veut quoi ?') + '</div>' + row('L', maxL) + row('XL', maxXL) + dkRow +
       (c.source === 'site' ? '<div class="small" style="text-align:center;color:#93c5fd">🌐 Commande du site : quantité fixe. Le client veut plus ? Livre celle-ci, puis ajoute une vente.</div>' : '') +
       '<div class="small" style="text-align:center">Sur toi : ' + esc(qty(mine)) + '</div><div class="err" id="mcErr" style="text-align:center">' + esc(lv.err) + '</div>' +
-      '<div class="lvPrice">Prix<b>' + (lv.L + lv.XL ? money(tot) : '—') + '</b></div><div class="lvGrow"></div>' +
-      '<button class="btn lvBig lvGrey" id="lvCmdOk"' + (lv.L + lv.XL && !lv.busy ? '' : ' disabled') + '>' + (lv.busy ? '…' : 'OK') + '</button>' + more;
+      '<div class="lvPrice">Prix<b>' + (lv.L + lv.XL + dkN(lv) ? money(tot) : '—') + '</b></div><div class="lvGrow"></div>' +
+      '<button class="btn lvBig lvGrey" id="lvCmdOk"' + (lv.L + lv.XL + dkN(lv) && !lv.busy ? '' : ' disabled') + '>' + (lv.busy ? '…' : 'OK') + '</button>' + more;
   } else if (!dp && lv.step === 'pay') {
     const due = dueOf(c), p = payNorm(c, parsePaie(lv.pay, due)), sum = p ? p.cash + p.emt + p.cry : 0, diff = due - sum, deja = dejaOf(c);
     h += '<span class="lvState lvSt2">📍 Sur place · ' + esc(c.client) + '</span><div class="lvOkBar"><span>✓ ' + esc(qtyTxt(c).replace(' · ', ' + ')) + '</span><b>' + (due < totNow(c, c.L || 0, c.XL || 0) ? 'À payer ' : 'Total ') + money(due) + '</b></div>' + (deja ? '<div class="small" style="text-align:center;color:#86efac;margin:-4px 0 6px">✓ ' + money(deja) + ' déjà reçu par ' + (c.paieMode === 'cry' ? 'crypto' : 'EMT') + ' · écris juste ce que le client te donne</div>' : '') +
@@ -1580,26 +1599,26 @@ function bindMyOrders(s) {
   if ($('mcHere')) $('mcHere').onclick = () => act(() => { const b = writeBatch(db); b.update(doc(db, 'commandes', c.id), { statut: 'ici', iciLe: serverTimestamp() }); if (c.suivi) b.update(doc(db, 'suivi', c.suivi), { statut: 'ici' }); return b.commit().then(() => notifyDispatch('📍 ' + me.nom + ' est arrivé chez ' + c.client)); });
   // 3 : la commande
   document.querySelectorAll('#soiree [data-lq]').forEach((b) => { b.onclick = () => {
-    const [k, d] = b.dataset.lq.split('|'), n = lv[k] + Number(d), mine = st(me.mid);
+    const [k, d] = b.dataset.lq.split('|'), n = (lv[k] || 0) + Number(d), mine = st(me.mid);
     const mx = (mine[k] || 0) - myCmds.slice(1).reduce((a, x) => a + (x[k] || 0), 0);
-    if (Number(d) > 0 && !c.test && n > mx) { lv.err = '⛔ Tu as seulement ' + Math.max(0, mx) + ' ' + k + ' sur toi'; return renderSoiree(); }
+    if (Number(d) > 0 && !c.test && n > mx) { lv.err = '⛔ Tu as seulement ' + Math.max(0, mx) + ' ' + (DKN[k] || k) + ' sur toi'; return renderSoiree(); }
     lv.err = ''; lv[k] = Math.max(0, n); renderSoiree();
   }; });
   if ($('lvCmdOk')) $('lvCmdOk').onclick = async () => {
-    const L = lv.L, XL = lv.XL, dL = L - (c.L || 0), dXL = XL - (c.XL || 0);
-    if (L + XL <= 0) return;
-    if (dL || dXL) {
-      const d = dL * cfg.prixL + dXL * cfg.prixXL, enc = (Number(c.encaisser) || 0) + d;
+    const L = lv.L, XL = lv.XL, dL = L - (c.L || 0), dXL = XL - (c.XL || 0), dD = DK.some((k) => (lv[k] || 0) !== (c[k] || 0)), dP = dkTot(lv) - dkTot(c);
+    if (L + XL + dkN(lv) <= 0) return;
+    if (dL || dXL || dD) {
+      const d = dL * cfg.prixL + dXL * cfg.prixXL + dP, enc = (Number(c.encaisser) || 0) + d;
       if (enc < 0) { lv.err = 'Le client a déjà payé plus que ça : écris au dispatch.'; return renderSoiree(); }
       const pm = c.paieMode || payOld(c), nm = d > 0 && pm === 'int' ? 'mix' : d > 0 && pm === 'cry' ? 'mixc' : pm;
       lv.busy = true; renderSoiree();
       try {
-        await writeBatch(db).update(doc(db, 'commandes', c.id), Object.assign({ L, XL, encaisser: enc, qtyDelta: (c.qtyDelta || 0) + d, qtyAvant: c.qtyAvant || { L: c.L || 0, XL: c.XL || 0 }, qtyLe: serverTimestamp(), qtyPorte: true },
+        await writeBatch(db).update(doc(db, 'commandes', c.id), Object.assign({ L, XL, encaisser: enc, qtyDelta: (c.qtyDelta || 0) + d, qtyAvant: c.qtyAvant || Object.assign({ L: c.L || 0, XL: c.XL || 0 }, dkPick(c)), qtyLe: serverTimestamp(), qtyPorte: true }, dD ? { CASAR: lv.CASAR || 0, GRE: lv.GRE || 0, R1800: lv.R1800 || 0 } : {},
           c.paieMode && nm !== c.paieMode ? { paieMode: nm } : {}, enc > 0 && c.paye ? { paye: false } : {})).commit();
       } catch (e) { lv.busy = false; lv.err = msg(e); return renderSoiree(); }
       lv.busy = false;
     }
-    const enc2 = (Number(c.encaisser) || 0) + dL * cfg.prixL + dXL * cfg.prixXL;
+    const enc2 = (Number(c.encaisser) || 0) + dL * cfg.prixL + dXL * cfg.prixXL + dP;
     lv.err = ''; lv.pay = '';
     if (!c.bloque && enc2 <= 0) { lv.p = { cash: 0, emt: 0, cry: 0 }; lv.step = 'wait'; } // déjà payé : rien à demander
     else lv.step = 'pay';
@@ -1609,7 +1628,7 @@ function bindMyOrders(s) {
   if ($('lvPayTxt')) {
     $('lvPayTxt').oninput = (e) => { lv.pay = e.target.value; lv.err = ''; lv.tipOk = 0; const due = dueOf(c), p = payNorm(c, parsePaie(lv.pay, due)); $('lvPayRead').innerHTML = lvPayRead(p, due, due - (p ? p.cash + p.emt + p.cry : 0)); if ($('mcErr')) $('mcErr').textContent = ''; };
   }
-  if ($('lvBack')) $('lvBack').onclick = () => { if ($('lvPayTxt')) $('lvPayTxt').blur(); lv.step = 'cmd'; lv.L = c.L || 0; lv.XL = c.XL || 0; lv.err = ''; lvSave(); renderSoiree(); };
+  if ($('lvBack')) $('lvBack').onclick = () => { if ($('lvPayTxt')) $('lvPayTxt').blur(); lv.step = 'cmd'; lv.L = c.L || 0; lv.XL = c.XL || 0; DK.forEach((k) => { lv[k] = c[k] || 0; }); lv.err = ''; lvSave(); renderSoiree(); };
   if ($('lvPayOk')) $('lvPayOk').onclick = async () => {
     if ($('lvPayTxt')) { lv.pay = $('lvPayTxt').value; $('lvPayTxt').blur(); }
     const due = dueOf(c), p = payNorm(c, parsePaie(lv.pay, due));
@@ -1642,7 +1661,7 @@ function bindMyOrders(s) {
     b.update(doc(db, 'commandes', c.id), { statut: 'livree', livreeLe: serverTimestamp(), cashRecu: cash, soiree: s.id, ...(paies[me.mid] != null && !c.test ? { paie: paies[me.mid] } : {}) });
     const der = c.lat != null ? { dernier: { lat: c.lat, lon: c.lon, adresse: c.adresse || '', le: Date.now() } } : {}; // v45 : sa position = la dernière livraison
     if (!c.test) { // v30 : une commande test ne touche pas au stock ni au compteur
-      b.set(doc(db, 'stocks', me.mid), { L: increment(-(c.L || 0)), XL: increment(-(c.XL || 0)), cmd: c.id }, { merge: true });
+      b.set(doc(db, 'stocks', me.mid), Object.assign({ L: increment(-(c.L || 0)), XL: increment(-(c.XL || 0)), cmd: c.id }, dkInc(c, -1)), { merge: true });
       b.update(doc(db, 'soirees', s.id), Object.assign({ livrees: increment(1) }, der));
     } else if (c.lat != null) b.update(doc(db, 'soirees', s.id), der);
     const nx = myCmds[1];
@@ -2635,7 +2654,7 @@ async function dtvDecide(x, ok) {
 // =====================================================================
 const EM = { map: {}, ok: false, bot: null };
 const ev = { open: false, day: null, data: null, busy: false, n: 8, nx: 6 };
-const emtAtt = (c, p) => { p = p || {}; const mode = c.paieMode || p.mode || 'int', total = p.total || ((c.L || 0) * cfg.prixL + (c.XL || 0) * cfg.prixXL + (c.frais || 0));
+const emtAtt = (c, p) => { p = p || {}; const mode = c.paieMode || p.mode || 'int', total = p.total || ((c.L || 0) * cfg.prixL + (c.XL || 0) * cfg.prixXL + dkTot(c) + (c.frais || 0));
   const pad = Number(p.padPart) || 0; // v103 : la partie PAD n'est pas un EMT
   return (mode === 'mix3' ? (p.interac || 0) : mode === 'mix' ? (p.interac != null ? p.interac : Math.max(0, total - (c.encaisser || 0))) : (c.extraDe ? (Number(c.encaisser) || total) : total)) - pad; };
 function emtEtat(ref, m, t) { if (isPad(ref)) return { k: 'pad' };
@@ -2847,7 +2866,7 @@ async function paieOk(c, ok) {
   const dp = c.demandePaie; if (!dp) return;
   const b = writeBatch(db);
   if (!ok) { b.update(doc(db, 'commandes', c.id), { demandePaie: null }); await b.commit(); notifyMsg(c.livreur, 'Paiement refusé pour ' + c.client + ' : on garde comme avant'); return; }
-  const tot = (prive[c.id] && prive[c.id].total) || ((c.L || 0) * cfg.prixL + (c.XL || 0) * cfg.prixXL + (c.frais || 0));
+  const tot = (prive[c.id] && prive[c.id].total) || ((c.L || 0) * cfg.prixL + (c.XL || 0) * cfg.prixXL + dkTot(c) + (c.frais || 0));
   const cash = dp.mode === 'cash' ? tot : (dp.mode === 'mix' || dp.mode === 'mixc') ? Math.min(tot, dp.cash) : 0;
   const coin = (dp.mode === 'cry' || dp.mode === 'mixc') ? (cry.ok || '') : ''; cry.ok = null;
   const R = emtIn(dp.mode) ? (er.ok || '') : ''; er.ok = null;
@@ -2871,7 +2890,7 @@ function dpdForm(c) {
 }
 async function paieDette(c, raison) {
   const dp = c.demandePaie; if (!dp) return;
-  const tot = (prive[c.id] && prive[c.id].total) || ((c.L || 0) * cfg.prixL + (c.XL || 0) * cfg.prixXL + (c.frais || 0));
+  const tot = (prive[c.id] && prive[c.id].total) || ((c.L || 0) * cfg.prixL + (c.XL || 0) * cfg.prixXL + dkTot(c) + (c.frais || 0));
   const cash = (dp.mode === 'mix' || dp.mode === 'mixc') ? Math.min(tot, dp.cash) : 0, m = Math.max(0, tot - cash);
   const ref = doc(collection(db, 'dettes')), b = writeBatch(db);
   b.set(ref, { client: c.client || 'Client', montant: m, responsable: myMid(), livreur: c.livreur || '', livreurNom: c.livreurNom || '', cmd: c.id, note: String(raison).slice(0, 80),
@@ -3401,9 +3420,9 @@ function drawDons() {
       w.update(doc(db, 'dons', id), { statut: rep, repLe: serverTimestamp() });
       if (d.transfert) w.update(doc(db, 'transferts', d.transfert), { statut: rep === 'ok' ? 'ok' : 'retour', finLe: serverTimestamp() }); // v72
       if (rep === 'ok') {
-        w.set(doc(db, 'stocks', d.vers), { L: increment(d.L || 0), XL: increment(d.XL || 0) }, { merge: true });
+        w.set(doc(db, 'stocks', d.vers), Object.assign({ L: increment(d.L || 0), XL: increment(d.XL || 0) }, dkInc(d, 1)), { merge: true });
         w.set(doc(collection(db, 'mouvements')), { de: d.de || RESERVE, vers: d.vers, L: d.L || 0, XL: d.XL || 0, type: 'don', par: me.mid, le: serverTimestamp() });
-      } else if (d.de && d.de !== RESERVE) w.set(doc(db, 'stocks', d.de), { L: increment(d.L || 0), XL: increment(d.XL || 0) }, { merge: true }); // refusé : retourne au dépôt
+      } else if (d.de && d.de !== RESERVE) w.set(doc(db, 'stocks', d.de), Object.assign({ L: increment(d.L || 0), XL: increment(d.XL || 0) }, dkInc(d, 1)), { merge: true }); // refusé : retourne au dépôt
       await w.commit();
     } catch (e) { if ($('donErr' + id)) $('donErr' + id).textContent = msg(e); }
     dons.busy = false;
@@ -3425,9 +3444,9 @@ function bindDonsLivreur() {
       w.update(doc(db, 'dons', id), { statut: rep, repLe: serverTimestamp() });
       if (d.transfert) w.update(doc(db, 'transferts', d.transfert), { statut: rep === 'ok' ? 'ok' : 'retour', finLe: serverTimestamp() }); // v72
       if (rep === 'ok') {
-        w.set(doc(db, 'stocks', me.mid), { L: increment(d.L || 0), XL: increment(d.XL || 0), via: id }, { merge: true });
-        w.set(doc(collection(db, 'mouvements')), { de: d.de, vers: me.mid, L: d.L || 0, XL: d.XL || 0, type: 'don', par: me.mid, le: serverTimestamp() });
-      } else if (d.de !== RESERVE) w.set(doc(db, 'stocks', d.de), { L: increment(d.L || 0), XL: increment(d.XL || 0), via: id }, { merge: true });
+        w.set(doc(db, 'stocks', me.mid), Object.assign({ L: increment(d.L || 0), XL: increment(d.XL || 0), via: id }, dkInc(d, 1)), { merge: true });
+        w.set(doc(collection(db, 'mouvements')), { ...dkPick(d), de: d.de, vers: me.mid, L: d.L || 0, XL: d.XL || 0, type: 'don', par: me.mid, le: serverTimestamp() });
+      } else if (d.de !== RESERVE) w.set(doc(db, 'stocks', d.de), Object.assign({ L: increment(d.L || 0), XL: increment(d.XL || 0), via: id }, dkInc(d, 1)), { merge: true });
       await w.commit();
       notifyDispatch(rep === 'ok' ? '📦 ' + me.nom + ' a accepté ' + qty(d) : '📦 ' + me.nom + ' : stock pas reçu (' + qty(d) + ')', d.par !== 'proprietaire' ? d.par : undefined);
     } catch (e) { if ($('dlErr' + id)) $('dlErr' + id).textContent = msg(e); }
@@ -3605,7 +3624,7 @@ function bindUber(s) {
       const b = writeBatch(db);
       b.update(doc(db, 'commandes', id), { statut: 'livree', livreeLe: serverTimestamp(), cashRecu: cash, soiree: s.id, ...(paies[me.mid] != null && !c.test ? { paie: paies[me.mid] } : {}) });
       if (!c.test) {
-        b.set(doc(db, 'stocks', me.mid), { L: increment(-(c.L || 0)), XL: increment(-(c.XL || 0)), cmd: id }, { merge: true });
+        b.set(doc(db, 'stocks', me.mid), Object.assign({ L: increment(-(c.L || 0)), XL: increment(-(c.XL || 0)), cmd: id }, dkInc(c, -1)), { merge: true });
         b.update(doc(db, 'soirees', s.id), { livrees: increment(1) });
       }
       await b.commit(); delete ub.cash[id];
@@ -3763,8 +3782,8 @@ function bindHistoPeople() {
     const bt = writeBatch(db);
     bt.update(doc(db, 'commandes', c.id), { statut: 'annulee', annuleTest: true, annuleLe: serverTimestamp(), annulePar: myMid() });
     if (c.livreur) {
-      bt.set(doc(db, 'stocks', c.livreur), { L: increment(c.L || 0), XL: increment(c.XL || 0) }, { merge: true });
-      bt.set(doc(collection(db, 'mouvements')), { de: 'annulation', vers: c.livreur, L: c.L || 0, XL: c.XL || 0, type: 'annulation', client: c.client || '', cmd: c.id, par: myMid(), le: serverTimestamp() });
+      bt.set(doc(db, 'stocks', c.livreur), Object.assign({ L: increment(c.L || 0), XL: increment(c.XL || 0) }, dkInc(c, 1)), { merge: true });
+      bt.set(doc(collection(db, 'mouvements')), { ...dkPick(c), de: 'annulation', vers: c.livreur, L: c.L || 0, XL: c.XL || 0, type: 'annulation', client: c.client || '', cmd: c.id, par: myMid(), le: serverTimestamp() });
     }
     const promo = await v92Promo(bt, c); // v92 : l'« autre chose » devient la livraison
     if (c.soiree && !promo) bt.update(doc(db, 'soirees', c.soiree), { livrees: increment(-1) });
@@ -3883,7 +3902,7 @@ function payOf(c) {
   let p = (hs.prv && hs.prv[c.id]) || prive[c.id] || {};
   if (c.chgRep === 'ok' && p.next && p.next.mode === c.paieMode) p = Object.assign({}, p, p.next); // v40
   const mode = c.paieMode || p.mode || ((c.encaisser || 0) > 0 ? 'cash' : 'int');
-  const total = p.total || ((c.L || 0) * cfg.prixL + (c.XL || 0) * cfg.prixXL + (c.frais || 0));
+  const total = p.total || ((c.L || 0) * cfg.prixL + (c.XL || 0) * cfg.prixXL + dkTot(c) + (c.frais || 0));
   const cash = Number(c.cashRecu) || 0;
   const int = mode === 'int' ? total : mode === 'mix3' ? (p.interac || 0) : mode === 'mix' ? (p.interac != null ? p.interac : Math.max(0, total - (c.encaisser || 0))) : 0;
   const cryv = mode === 'cry' ? total : mode === 'mix3' ? (p.cryPart || 0) : mode === 'mixc' ? (p.cryPart != null ? p.cryPart : Math.max(0, total - (c.encaisser || 0))) : 0;
@@ -3910,7 +3929,7 @@ function payHtml(q) {
 // Mélange = une partie cash + le reste en EMT (mode « mix ») ou en crypto (mode « mixc », cmdPrive.cryPart).
 const canEditH = () => isOwner() || (me && me.role === 'complet');
 const pe = { mode: 'cash', cash: 0, reste: 'int', coin: null, autre: '', env: '' };
-function payTotal(c) { const p = (hs.prv && hs.prv[c.id]) || prive[c.id] || {}; return p.total || ((c.L || 0) * cfg.prixL + (c.XL || 0) * cfg.prixXL + (c.frais || 0)); }
+function payTotal(c) { const p = (hs.prv && hs.prv[c.id]) || prive[c.id] || {}; return p.total || ((c.L || 0) * cfg.prixL + (c.XL || 0) * cfg.prixXL + dkTot(c) + (c.frais || 0)); }
 // v101 : « Changer le paiement » = la même case en mots-clés que la nouvelle commande (cash, emt, crypto, reçu, les 3 ensemble).
 function payInit(c) {
   const q = payOf(c), t = [];
@@ -3988,7 +4007,7 @@ function bindPayEdit(C, run) {
 // « 💳 Changer le paiement » dans la fiche : Cash / EMT / Crypto / Mélange (+ case « déjà reçu », crypto obligatoire si reçu).
 // Le livreur voit tout de suite sa commande changer (bloquée si pas reçu) et reçoit une notification.
 const lp = { id: null, mode: 'cash', cash: 0, rest: 'int', coin: null, autre: '', recu: false, err: '' };
-function lpTotal(c) { const p = prive[c.id] || {}; return p.total || ((c.L || 0) * cfg.prixL + (c.XL || 0) * cfg.prixXL + (c.frais || 0)); }
+function lpTotal(c) { const p = prive[c.id] || {}; return p.total || ((c.L || 0) * cfg.prixL + (c.XL || 0) * cfg.prixXL + dkTot(c) + (c.frais || 0)); }
 // =====================================================================
 // v103 : ✏️ Modifier une livraison en cours (dispatch) — L/XL + paiement (mêmes mots-clés que la nouvelle commande).
 //        S'applique tout de suite ; le livreur reçoit une notification + une carte « Commande changée ». Bloqué si pas assez de stock sur lui.
@@ -4247,7 +4266,7 @@ async function valAct(c, oui) {
       if (oui) {
         b.update(ref, { statut: 'livree', cashRecu: Number(c.encaisser) || 0, aValider: false, ajoutRep: 'ok', ajoutRepLe: serverTimestamp(), ...(paies[me.mid] != null && !c.test ? { paie: paies[me.mid] } : {}) });
         if (!c.test) {
-          b.set(doc(db, 'stocks', me.mid), { L: increment(-(c.L || 0)), XL: increment(-(c.XL || 0)), cmd: c.id }, { merge: true });
+          b.set(doc(db, 'stocks', me.mid), Object.assign({ L: increment(-(c.L || 0)), XL: increment(-(c.XL || 0)), cmd: c.id }, dkInc(c, -1)), { merge: true });
           if (mySoiree && c.soiree === mySoiree.id && mySoiree.statut === 'ouverte') b.update(doc(db, 'soirees', mySoiree.id), { livrees: increment(1) });
         }
       } else b.update(ref, { statut: 'refusee', aValider: false, ajoutRep: 'non', ajoutRepLe: serverTimestamp() });
@@ -4271,7 +4290,7 @@ async function valAct(c, oui) {
 // =====================================================================
 const nr = { list: [], prv: {}, pick: null, busy: null, nom: '', err: '' };
 document.addEventListener('input', (e) => { if (e.target && e.target.dataset && e.target.dataset.nrnom) nr.nom = e.target.value; if (e.target && e.target.id === 'peEnv') pe.env = e.target.value; if (e.target && e.target.id === 'erTxt') er.txt = e.target.value; if (e.target && e.target.id === 'lpRef') lp.ref = e.target.value; });
-function nrAmt(c) { const p = nr.prv[c.id] || (hs.prv && hs.prv[c.id]) || {}; const tot = p.total || ((c.L || 0) * cfg.prixL + (c.XL || 0) * cfg.prixXL + (c.frais || 0)); return Math.max(0, tot - (Number(c.encaisser) || 0)); }
+function nrAmt(c) { const p = nr.prv[c.id] || (hs.prv && hs.prv[c.id]) || {}; const tot = p.total || ((c.L || 0) * cfg.prixL + (c.XL || 0) * cfg.prixXL + dkTot(c) + (c.frais || 0)); return Math.max(0, tot - (Number(c.encaisser) || 0)); }
 function nrKind(c) { const m = c.paieMode || (nr.prv[c.id] || {}).mode; return m === 'cry' || m === 'mixc' ? 'cry' : 'int'; }
 // v63 : chaque EMT confirmé porte son numéro de référence (obligatoire, unique). Le nom de l'envoyeur n'est plus demandé.
 //       emtRefs/{REF} : { cmd, client, livreur, livreurNom, par, parNom, le } — créé une seule fois (un numéro = une seule commande).
@@ -4739,7 +4758,7 @@ async function detteSweep() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 107;
+const APP_V = 108;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
@@ -5858,7 +5877,7 @@ function siteChatBind(c, s) {
       b.update(doc(db, 'suivi', c.suivi), { statut: 'laisse', actif: false, laisseLe: serverTimestamp(), fermeLe: serverTimestamp() });
       b.update(doc(db, 'commandes', c.id), { statut: 'livree', livreeLe: serverTimestamp(), cashRecu: 0, soiree: s.id, ...(paies[me.mid] != null && !c.test ? { paie: paies[me.mid] } : {}) });
       if (!c.test) {
-        b.set(doc(db, 'stocks', me.mid), { L: increment(-(c.L || 0)), XL: increment(-(c.XL || 0)), cmd: c.id }, { merge: true });
+        b.set(doc(db, 'stocks', me.mid), Object.assign({ L: increment(-(c.L || 0)), XL: increment(-(c.XL || 0)), cmd: c.id }, dkInc(c, -1)), { merge: true });
         b.update(doc(db, 'soirees', s.id), Object.assign({ livrees: increment(1) }, c.lat != null ? { dernier: { lat: c.lat, lon: c.lon, adresse: c.adresse || '', le: Date.now() } } : {}));
       }
       const nx = myCmds[1]; if (nx) b.update(doc(db, 'commandes', nx.id), { depart: Date.now() - (MARGE1 - MARGE) * 60000 });
