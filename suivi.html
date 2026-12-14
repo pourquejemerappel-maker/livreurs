@@ -37,6 +37,9 @@
   #pv{display:none;position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.94);align-items:center;justify-content:center;padding:10px}
   #pv.on{display:flex} #pv img{max-width:100%;max-height:100%;object-fit:contain;border-radius:8px}
   #pv b{position:absolute;top:14px;right:16px;width:44px;height:44px;border-radius:22px;background:#333;color:#fff;font-size:20px;display:flex;align-items:center;justify-content:center}
+  .vb{display:flex;align-items:center;gap:10px;min-width:190px}.vb button{width:34px;height:34px;border-radius:17px;border:none;background:rgba(0,0,0,.1);color:inherit;font-size:14px;display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer}.me .vb button{background:rgba(255,255,255,.25)}
+  .vb i{flex:1;height:4px;border-radius:2px;background:rgba(0,0,0,.15);overflow:hidden}.me .vb i{background:rgba(255,255,255,.4)}.vb i b{display:block;height:100%;width:0;background:#2f6fed}.me .vb i b{background:#fff}.vb span{font-size:13px;opacity:.85;min-width:32px;text-align:right}
+  .vrec{display:flex;align-items:center;gap:8px;background:#fdecec;border-radius:12px;padding:8px 10px}.vrec .dot{width:12px;height:12px;border-radius:6px;background:#ef4444;flex:none;animation:vbl 1s infinite}@keyframes vbl{50%{opacity:.25}}.vrec b{flex:1;white-space:nowrap;font-size:15px}.vrec button{padding:10px 14px;border-radius:12px;border:none;font-weight:800;font-family:inherit}
 </style>
 </head>
 <body>
@@ -46,7 +49,7 @@
     <div class="small" style="margin-bottom:4px">Messages avec ton livreur <span style="opacity:.7">(ton numéro reste privé)</span></div>
     <div class="feed" id="feed"></div>
     <div id="write"><div class="quick" style="margin-top:8px"><button data-q="👍 J’arrive">👍 J’arrive</button><button data-q="⏳ J’arrive dans 2 minutes">⏳ J’arrive dans 2 minutes</button></div>
-    <div class="row"><input id="txt" maxlength="300" placeholder="Écris au livreur…"><label title="Photo">📷<input type="file" id="pic" accept="image/*" class="hide"></label><button id="send">➤</button></div></div>
+    <div class="row"><input id="txt" maxlength="300" placeholder="Écris au livreur…"><label title="Photo">📷<input type="file" id="pic" accept="image/*" class="hide"></label><label title="Vocal" id="mic" class="hide"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="12" rx="3" fill="currentColor"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21.5"/><path d="M8.5 21.5h7"/></svg></label><button id="send">➤</button></div></div>
     <div class="err" id="err"></div>
   </div>
   <div class="card hide center" id="done"><div class="big">✓</div><div>Livré. Merci !</div><div class="small" style="margin-top:6px">Cette page est maintenant fermée.</div></div>
@@ -92,7 +95,7 @@ function paint(d) {
     else $('done').classList.remove('hide');
     return;
   }
-  $('chat').classList.toggle('hide', !site); $('write').classList.remove('hide'); // v22 : chat fermé ; v80 : rouvert pour les commandes du site
+  $('chat').classList.remove('hide'); $('write').classList.remove('hide'); // v22 : chat fermé ; v80 : rouvert (site) ; v113 : ouvert pour toutes les commandes
   if (d.statut === 'ici') { $('eta').textContent = 'Arrivé'; $('stat').textContent = 'Ton livreur est devant. Sors le rejoindre 🙂'; $('prog').style.width = '100%'; }
   else if (d.statut === 'assignee' && d.eta) {
     const min = Math.max(1, Math.round((d.eta - Date.now()) / 60000));
@@ -111,9 +114,9 @@ onSnapshot(query(collection(db, 'suivi', tok, 'msgs'), orderBy('le', 'asc'), lim
     const d = m.data(); const t = d.le && d.le.toDate ? d.le.toDate() : new Date();
     const cls = d.de === 'client' ? 'me' : /devant|derri|côté|arrivé|porte/i.test(d.txt || '') ? 'sys' : 'them';
     if (d.porte && d.img) porteVue = true;
-    h += '<div class="m ' + cls + '">' + esc(d.txt || '') + (d.img ? '<img src="' + esc(d.img) + '" alt="photo">' : '') + '<div class="t">' + (d.de === 'client' ? 'Toi' : 'Livreur') + ' · ' + t.getHours() + ':' + String(t.getMinutes()).padStart(2, '0') + '</div></div>';
+    h += '<div class="m ' + cls + '">' + (d.aud ? vocBulle(d) : esc(d.txt || '')) + (d.img ? '<img src="' + esc(d.img) + '" alt="photo">' : '') + '<div class="t">' + (d.de === 'client' ? 'Toi' : 'Livreur') + ' · ' + t.getHours() + ':' + String(t.getMinutes()).padStart(2, '0') + '</div></div>';
   });
-  box.innerHTML = h || '<div class="small">Ton livreur peut t’écrire ici quand il arrive.</div>';
+  box.innerHTML = h || '<div class="small">Ton livreur peut t’écrire ici quand il arrive.</div>'; vocBindPlay(box);
   if (atEnd || porteVue) { box.scrollTop = box.scrollHeight; requestAnimationFrame(() => { box.scrollTop = box.scrollHeight; }); }
   if (laisse && porteVue && last && !last.photoVue && !vueEnv) marqueVue();
 }, () => {});
@@ -127,6 +130,50 @@ async function send(txt, img) {
   try { const d = { de: 'client', txt: String(txt || '').slice(0, 300), le: serverTimestamp() }; if (img) d.img = img; await addDoc(collection(db, 'suivi', tok, 'msgs'), d); }
   catch (e) { $('err').textContent = 'Message pas envoyé. Réessaie.'; }
 }
+// v113 : vocaux (1 minute au plus, qualité voix, rangés dans le message comme les photos).
+const mmss = (n) => Math.floor(n / 60) + ':' + String(Math.floor(n % 60)).padStart(2, '0');
+function vocBulle(d) { return '<div class="vb"><button type="button" data-vp>▶</button><i><b></b></i><span>' + mmss(Number(d.dur) || 0) + '</span></div><audio class="hide" preload="none" src="' + esc(d.aud) + '"></audio>'; }
+function vocBindPlay(box) {
+  box.querySelectorAll('[data-vp]').forEach((bt) => {
+    const vb = bt.parentElement, au = vb.nextElementSibling, bar = vb.querySelector('i b'), sp = vb.querySelector('span'), tot = sp.textContent;
+    const maj = () => { const d = au.duration && isFinite(au.duration) ? au.duration : 0; bar.style.width = d ? Math.min(100, (au.currentTime / d) * 100) + '%' : '0'; bt.textContent = au.paused ? '▶' : '❚❚'; sp.textContent = au.paused && !au.currentTime ? tot : mmss(au.currentTime); };
+    au.ontimeupdate = maj; au.onpause = maj; au.onplay = maj; au.onended = () => { au.currentTime = 0; maj(); };
+    bt.onclick = () => { document.querySelectorAll('audio').forEach((x) => { if (x !== au) x.pause(); }); if (au.paused) au.play().catch(() => {}); else au.pause(); };
+  });
+}
+const VOC = { mr: null, t0: 0, parts: [], tm: null, annule: false }, VOC_MAX = 60;
+if (window.MediaRecorder && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) $('mic').classList.remove('hide');
+const rowEl = $('send').parentElement;
+let recEl = null;
+function recShow(on) {
+  rowEl.classList.toggle('hide', on);
+  if (on && !recEl) { recEl = document.createElement('div'); recEl.className = 'vrec'; recEl.innerHTML = '<span class="dot"></span><b id="vocT">Enregistre… 0:00</b><button id="vocX" style="background:#e9e9ee">✕</button><button id="vocGo" style="background:#2f6fed;color:#fff">➤</button>'; rowEl.after(recEl);
+    $('vocX').onclick = () => vocStop(true); $('vocGo').onclick = () => vocStop(false); }
+  if (!on && recEl) { recEl.remove(); recEl = null; }
+}
+$('mic').onclick = async () => {
+  $('err').textContent = '';
+  if (!actif) return;
+  try {
+    const st = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const type = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find((t) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
+    const mr = new MediaRecorder(st, Object.assign({ audioBitsPerSecond: 24000 }, type ? { mimeType: type } : {}));
+    VOC.mr = mr; VOC.parts = []; VOC.annule = false; VOC.t0 = Date.now();
+    mr.ondataavailable = (e) => { if (e.data && e.data.size) VOC.parts.push(e.data); };
+    mr.onstop = async () => {
+      st.getTracks().forEach((t) => t.stop()); clearInterval(VOC.tm); recShow(false);
+      const dur = Math.min(VOC_MAX, Math.round((Date.now() - VOC.t0) / 1000));
+      if (VOC.annule || dur < 1 || !VOC.parts.length) return;
+      const blob = new Blob(VOC.parts, { type: mr.mimeType || type || 'audio/webm' });
+      if (blob.size > 650000) { $('err').textContent = 'Vocal trop lourd, réessaie plus court.'; return; }
+      const aud = await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(blob); });
+      try { await addDoc(collection(db, 'suivi', tok, 'msgs'), { de: 'client', txt: '🎤 Vocal', aud, dur, le: serverTimestamp() }); } catch (e) { $('err').textContent = 'Vocal pas envoyé. Réessaie.'; }
+    };
+    mr.start(1000); recShow(true);
+    VOC.tm = setInterval(() => { const n = Math.floor((Date.now() - VOC.t0) / 1000); if ($('vocT')) $('vocT').textContent = 'Enregistre… ' + mmss(Math.min(n, VOC_MAX)); if (n >= VOC_MAX && mr.state === 'recording') mr.stop(); }, 250);
+  } catch (e) { $('err').textContent = 'Micro refusé. Autorise le micro pour envoyer un vocal.'; }
+};
+function vocStop(annule) { VOC.annule = annule; if (VOC.mr && VOC.mr.state === 'recording') VOC.mr.stop(); else recShow(false); }
 $('send').onclick = () => { const v = $('txt').value.trim(); if (v) { send(v); $('txt').value = ''; } };
 $('txt').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('send').click(); });
 document.querySelectorAll('[data-q]').forEach((b) => { b.onclick = () => send(b.dataset.q); });
