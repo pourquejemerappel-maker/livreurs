@@ -1580,7 +1580,7 @@ function lvPanel(c) {
 }
 function bindMyOrders(s) {
   const c = myCmds[0];
-  watchChat(c && c.source === 'site' && siteOn() ? c : null); syncEtas(); // v80 : chat client ↔ livreur (commandes du site)
+  watchChat(c && c.suivi && !c.type && (c.source !== 'site' || siteOn()) ? c : null); syncEtas(); // v80 site ; v113 : aussi les commandes de Gotham
   if (!c) return;
   siteChatBind(c, s);
   const act = async (fn) => { document.querySelectorAll('#soiree button').forEach((b) => { b.disabled = true; }); try { await fn(); } catch (e) { if ($('mcErr')) $('mcErr').textContent = msg(e); } document.querySelectorAll('#soiree button').forEach((b) => { b.disabled = false; }); };
@@ -1874,14 +1874,68 @@ function chatHtml(c) {
   return '<div class="chatbox"><div class="label" style="margin-bottom:6px">💬 Client (anonyme)</div><div id="chatFeed" class="cfeed"></div>' +
     '<div class="seg" style="margin:6px 0">' + [['🚗 En route', 'Je suis en route 🚗'], ['📍 Devant', 'Je suis arrivé, je suis devant'], ['📍 Derrière', 'Je suis arrivé, je suis derrière'], ['📍 À côté', 'Je suis arrivé, je suis à côté'], ['⏱ 5 min', 'Petit retard, environ 5 minutes']]
       .map((x) => '<button data-say="' + esc(x[1]) + '">' + x[0] + '</button>').join('') + '</div>' +
-    '<div class="crow"><input id="chatTxt" maxlength="300" placeholder="Écrire au client…"><label class="cpic">📷<input type="file" id="chatPic" accept="image/*" class="hide"></label><button class="btn sm" id="chatSend">➤</button></div></div>';
+    (VOC.on ? vocRecRow() : '<div class="crow"><input id="chatTxt" maxlength="300" placeholder="Écrire au client…"><label class="cpic">📷<input type="file" id="chatPic" accept="image/*" class="hide"></label>' + (vocOk() ? '<button type="button" class="cpic vocMic" id="chatMic" aria-label="Vocal">' + MIC_SVG + '</button>' : '') + '<button class="btn sm" id="chatSend">➤</button></div>') + '<div class="err" id="vocErr">' + esc(VOC.err || '') + '</div></div>';
 }
 function drawChat() {
   const box = $('chatFeed'); if (!box) return;
   box.innerHTML = chatMsgs.map((m) => { const t = m.le && m.le.toDate ? m.le.toDate() : new Date();
-    return '<div class="cm ' + (m.de === 'client' ? 'cthem' : 'cme') + '">' + esc(m.txt || '') + (m.img ? '<img src="' + esc(m.img) + '" alt="photo">' : '') + '<div class="ct">' + (m.de === 'client' ? 'Client' : 'Moi') + ' · ' + t.getHours() + ':' + String(t.getMinutes()).padStart(2, '0') + '</div></div>'; }).join('') ||
-    '<div class="small">Le client voit ici tes messages. Il peut te répondre ou envoyer une photo.</div>';
-  box.scrollTop = box.scrollHeight;
+    return '<div class="cm ' + (m.de === 'client' ? 'cthem' : 'cme') + '">' + (m.aud ? vocBulle(m) : esc(m.txt || '')) + (m.img ? '<img src="' + esc(m.img) + '" alt="photo">' : '') + '<div class="ct">' + (m.de === 'client' ? 'Client' : 'Moi') + ' · ' + t.getHours() + ':' + String(t.getMinutes()).padStart(2, '0') + '</div></div>'; }).join('') ||
+    '<div class="small">Le client voit ici tes messages. Il peut te répondre, envoyer une photo ou un vocal.</div>';
+  box.scrollTop = box.scrollHeight; vocBindPlay(box);
+}
+// ---------------------------------------------------------------------------
+// v113 : vocaux dans le chat client ↔ livreur (1 minute au plus, qualité voix, rangés dans le message comme les photos).
+// ---------------------------------------------------------------------------
+const MIC_SVG = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="12" rx="3" fill="currentColor"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21.5"/><path d="M8.5 21.5h7"/></svg>';
+const VOC = { on: false, t0: 0, mr: null, parts: [], tm: null, err: '', annule: false, busy: false };
+const VOC_MAX = 60;
+const vocOk = () => !!(window.MediaRecorder && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+(function () { try { const st = document.createElement('style'); st.textContent = '.vocMic{color:inherit}.vb{display:flex;align-items:center;gap:10px;min-width:190px}.vb button{width:34px;height:34px;border-radius:17px;border:none;background:rgba(255,255,255,.18);color:inherit;font-size:14px;display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer}.vb i{flex:1;height:4px;border-radius:2px;background:rgba(255,255,255,.3);overflow:hidden}.vb i b{display:block;height:100%;width:0;background:#fff}.vb span{font-size:13px;opacity:.85;min-width:32px;text-align:right}.vrec{display:flex;align-items:center;gap:8px;background:#3b1d1d;border-radius:12px;padding:8px 10px}.vrec .dot{width:12px;height:12px;border-radius:6px;background:#ef4444;flex:none;animation:vbl 1s infinite}@keyframes vbl{50%{opacity:.25}}.vrec b{flex:1;white-space:nowrap;font-size:15px}'; document.head.appendChild(st); } catch (e) {} })();
+const mmss = (n) => Math.floor(n / 60) + ':' + String(Math.floor(n % 60)).padStart(2, '0');
+function vocRecRow() { const n = Math.min(VOC_MAX, Math.floor((Date.now() - VOC.t0) / 1000)); return '<div class="vrec"><span class="dot"></span><b id="vocT">Enregistre… ' + mmss(n) + '</b><button class="btn ghost sm" id="vocX">✕</button><button class="btn sm" id="vocGo">➤</button></div>'; }
+const AUDS = {};
+function vocBulle(m) { const k = String(m.aud).slice(-40); return '<div class="vb" data-vk="' + esc(k) + '"><button type="button" data-vp>▶</button><i><b></b></i><span>' + mmss(Number(m.dur) || 0) + '</span></div><audio class="hide" preload="none" src="' + esc(m.aud) + '"></audio>'; }
+function vocBindPlay(box) {
+  box.querySelectorAll('[data-vp]').forEach((bt) => {
+    const vb = bt.parentElement, au = vb.nextElementSibling, bar = vb.querySelector('i b'), sp = vb.querySelector('span'), tot = sp.textContent;
+    const maj = () => { const d = au.duration && isFinite(au.duration) ? au.duration : 0; bar.style.width = d ? Math.min(100, (au.currentTime / d) * 100) + '%' : '0'; bt.textContent = au.paused ? '▶' : '❚❚'; sp.textContent = au.paused && !au.currentTime ? tot : mmss(au.currentTime); };
+    au.ontimeupdate = maj; au.onpause = maj; au.onplay = maj; au.onended = () => { au.currentTime = 0; maj(); };
+    bt.onclick = () => { document.querySelectorAll('audio').forEach((x) => { if (x !== au) x.pause(); }); if (au.paused) au.play().catch(() => {}); else au.pause(); };
+  });
+}
+async function vocStart(redraw) {
+  VOC.err = '';
+  try {
+    const st = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const type = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find((t) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
+    const mr = new MediaRecorder(st, Object.assign({ audioBitsPerSecond: 24000 }, type ? { mimeType: type } : {}));
+    VOC.parts = []; VOC.annule = false; VOC.mr = mr; VOC.on = true; VOC.t0 = Date.now();
+    mr.ondataavailable = (e) => { if (e.data && e.data.size) VOC.parts.push(e.data); };
+    mr.onstop = async () => {
+      st.getTracks().forEach((t) => t.stop()); clearInterval(VOC.tm);
+      const dur = Math.min(VOC_MAX, Math.round((Date.now() - VOC.t0) / 1000)); VOC.on = false;
+      if (!VOC.annule && dur >= 1 && VOC.parts.length) {
+        const blob = new Blob(VOC.parts, { type: mr.mimeType || type || 'audio/webm' });
+        if (blob.size > 650000) VOC.err = 'Vocal trop lourd, réessaie plus court.';
+        else { const url = await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(blob); }); await chatSendVoc(url, dur); }
+      }
+      redraw();
+    };
+    mr.start(1000);
+    VOC.tm = setInterval(() => { const n = Math.floor((Date.now() - VOC.t0) / 1000); if ($('vocT')) $('vocT').textContent = 'Enregistre… ' + mmss(Math.min(n, VOC_MAX)); if (n >= VOC_MAX && VOC.mr && VOC.mr.state === 'recording') VOC.mr.stop(); }, 250);
+    redraw();
+  } catch (e) { VOC.on = false; VOC.err = 'Micro refusé ou pas disponible. Autorise le micro dans ton téléphone.'; redraw(); }
+}
+function vocStop(annule) { VOC.annule = !!annule; if (VOC.mr && VOC.mr.state === 'recording') VOC.mr.stop(); else { VOC.on = false; } }
+async function chatSendVoc(aud, dur) {
+  if (!chatFor) return;
+  try { await setDoc(doc(collection(db, 'suivi', chatFor, 'msgs')), { de: 'livreur', txt: '🎤 Vocal', aud, dur, le: serverTimestamp() }); }
+  catch (e) { VOC.err = 'Vocal pas envoyé : ' + msg(e); }
+}
+function vocBind(redraw) {
+  if ($('chatMic')) $('chatMic').onclick = () => vocStart(redraw);
+  if ($('vocX')) $('vocX').onclick = () => vocStop(true);
+  if ($('vocGo')) $('vocGo').onclick = () => vocStop(false);
 }
 const PHONE_RE = /\d(\D{0,2}\d){6,}/; // v80 : pas de numéro de téléphone dans le chat (7 chiffres ou plus)
 async function chatSend(txt, img) {
@@ -4788,7 +4842,7 @@ async function detteSweep() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 112;
+const APP_V = 113;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
@@ -5904,18 +5958,18 @@ function xtBusy(c) { return !!((XT.open && XT.cid === c.id) || (XT.ok && XT.cid 
 // =====================================================================
 const SC = { open: false, seen: {}, busy: false, err: '' };
 function siteChatBlock(c, dp) {
-  if (c.source !== 'site' || !siteOn() || !c.suivi) return '';
+  if (!c.suivi || c.type || (c.source === 'site' && !siteOn())) return ''; // v113 : chat aussi pour les commandes de Gotham
   const nCl = chatFor === c.suivi ? chatMsgs.filter((m) => m.de === 'client').length : 0, unread = SC.open ? 0 : Math.max(0, nCl - (SC.seen[c.id] || 0));
   let h = '<button class="btn lvBig lvGrey" data-sc="tog" style="margin-top:8px">💬 Client' + (unread ? ' <span style="background:#ef4444;color:#fff;border-radius:999px;padding:0 7px;font-size:13px">' + unread + '</span>' : '') + (SC.open ? ' ▴' : '') + '</button>';
   if (SC.open) h += chatHtml(c) + '<div class="err" id="chatErr"></div>';
-  if (c.statut === 'ici' && !dp && !c.bloque && dueOf(c) === 0) h += '<label class="btn lvBig" style="margin-top:8px;display:block;text-align:center;background:#2563eb;color:#fff">' + (SC.busy ? '…' : '📦 Laissé à la porte (client absent)') + '<input type="file" id="scPorte" accept="image/*" capture="environment" class="hide"></label><div class="small" style="text-align:center">Photo obligatoire · seulement quand c’est déjà payé</div>' + (SC.err ? '<div class="err" style="text-align:center">' + esc(SC.err) + '</div>' : '');
+  if (c.source === 'site' && c.statut === 'ici' && !dp && !c.bloque && dueOf(c) === 0) h += '<label class="btn lvBig" style="margin-top:8px;display:block;text-align:center;background:#2563eb;color:#fff">' + (SC.busy ? '…' : '📦 Laissé à la porte (client absent)') + '<input type="file" id="scPorte" accept="image/*" capture="environment" class="hide"></label><div class="small" style="text-align:center">Photo obligatoire · seulement quand c’est déjà payé</div>' + (SC.err ? '<div class="err" style="text-align:center">' + esc(SC.err) + '</div>' : '');
   return h;
 }
 function siteChatBind(c, s) {
-  if (c.source !== 'site') return;
+  if (!c.suivi || c.type) return;
   document.querySelectorAll('#soiree [data-sc]').forEach((b) => { b.onclick = () => { SC.open = !SC.open; if (chatFor === c.suivi) SC.seen[c.id] = chatMsgs.filter((m) => m.de === 'client').length; renderSoiree(); }; });
   if (SC.open) {
-    bindChat();
+    bindChat(); vocBind(() => { try { renderSoiree(); } catch (e) {} });
     const ti = $('chatTxt'); if (ti) { ti.value = SC.draft || ''; ti.oninput = (e) => { SC.draft = e.target.value; }; }
     if ($('chatSend')) { const f0 = $('chatSend').onclick; $('chatSend').onclick = () => { if (PHONE_RE.test(($('chatTxt') || {}).value || '')) { if ($('chatErr')) $('chatErr').textContent = '⛔ Pas de numéro de téléphone dans le chat.'; return; } SC.draft = ''; if ($('chatErr')) $('chatErr').textContent = ''; f0(); }; }
     SC.seen[c.id] = chatMsgs.filter((m) => m.de === 'client').length;
