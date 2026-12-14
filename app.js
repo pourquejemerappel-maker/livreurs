@@ -1392,6 +1392,7 @@ function renderQueues() {
   document.querySelectorAll('#service [data-focus], #nowBox [data-focus], #freeList [data-focus]').forEach((el) => { el.onclick = () => openFocus(el.dataset.focus); });
   renderFocus();
   if (NF && $('nfAssign')) drawAssign(); // v27 : les boutons Uber / pick-up suivent la pause
+  dispoWatch(); // v112
 }
 const qtyTxt = (c) => [c.L ? c.L + ' L' : '', c.XL ? c.XL + ' XL' : '', dkN(c) ? '🍾 ' + dkTxt(c) : ''].filter(Boolean).join(' · ');
 let livreesSoir = 0;
@@ -4787,7 +4788,7 @@ async function detteSweep() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 111;
+const APP_V = 112;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
@@ -5747,6 +5748,23 @@ function siteWatch(k, list) {
   Object.keys(prev).forEach((id) => { if (!(id in now)) notifySite(id); }); // sortie de la liste = livrée (ou annulée)
   SW[k] = now;
 }
+// v112 : disponibilité des livreurs → mongomongo.ca. Les téléphones du dispatch (Wayne, MOUSSE, lost en dispatch) réveillent
+//        le serveur chaque minute, et tout de suite (après 4 s) quand les livreurs en service, leurs files ou leur stock changent.
+//        Le serveur recalcule tout lui-même et n'envoie qu'au plus une fois par 5 s.
+let dispoFp = '', dispoT = null, dispoLe = 0;
+function dispoPing(force) {
+  if (!me || !(isOwner() || isStaff()) || !auth.currentUser) return;
+  dispoLe = Date.now();
+  auth.currentUser.getIdToken().then((t) => fetch(NOTIFIER, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + t }, body: JSON.stringify({ type: 'dispo', force: !!force }) })).catch(() => {});
+}
+function dispoWatch() {
+  if (!me || !(isOwner() || isStaff())) return;
+  let fp = '';
+  try { fp = JSON.stringify(Object.values(soirees).filter((x) => working(x)).map((x) => [x.mid, st(x.mid).L || 0, st(x.mid).XL || 0, queueOf(x.mid).length]).sort()) + '|' + Object.values(cmds).filter((c) => c.statut === 'attente').length; } catch (e) { return; }
+  if (fp === dispoFp) return;
+  dispoFp = fp; clearTimeout(dispoT); dispoT = setTimeout(() => dispoPing(true), 4000);
+}
+setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - dispoLe > 55000) dispoPing(false); }, 15000);
 const siteT = {};
 function notifySite(cid) {
   clearTimeout(siteT[cid]);
