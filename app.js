@@ -384,6 +384,8 @@ const dkTot = (o) => (o ? DK.reduce((a, k) => a + (Number(o[k]) || 0) * DKP[k], 
 const dkTxt = (o) => DK.filter((k) => o && o[k]).map((k) => o[k] + ' ' + DKN[k]).join(' · ');
 const dkPick = (o) => { const r = {}; DK.forEach((k) => { const v = Math.round(Number(o && o[k]) || 0); if (v) r[k] = v; }); return r; };
 const dkRowH = (k, v, attr, prix) => '<div style="display:flex;align-items:center;justify-content:space-between;margin:6px 0"><span style="font-weight:800;white-space:nowrap">' + DKN[k] + (prix ? ' <small style="color:var(--muted);font-weight:400">' + DKP[k] + ' $</small>' : '') + '</span><span style="display:flex;align-items:center;gap:8px"><button class="btn ghost" type="button" style="width:44px;height:40px;padding:0;margin:0;font-size:20px" ' + attr + '="' + k + '" data-d="-1">−</button><b style="min-width:28px;text-align:center;font-size:20px' + (v ? ';color:#c084fc' : '') + '">' + v + '</b><button class="btn ghost" type="button" style="width:44px;height:40px;padding:0;margin:0;font-size:20px" ' + attr + '="' + k + '" data-d="1">+</button></span></div>';
+const dkRowS = (k, v, attr, mx) => '<div style="display:flex;align-items:center;justify-content:space-between;margin:6px 0"><span style="font-weight:800;white-space:nowrap">' + DKN[k] + ' <small style="color:var(--muted);font-weight:400">sur ' + (mx || 0) + '</small></span><span style="display:flex;align-items:center;gap:8px"><button class="btn ghost" type="button" style="width:44px;height:40px;padding:0;margin:0;font-size:20px" ' + attr + '="' + k + '|-1">−</button><b style="min-width:28px;text-align:center;font-size:20px' + (v ? ';color:#c084fc' : '') + '">' + v + '</b><button class="btn ghost" type="button" style="width:44px;height:40px;padding:0;margin:0;font-size:20px" ' + attr + '="' + k + '|1">+</button></span></div>';
+const dkBox = (inner, xId) => '<div style="border:1px solid #6b21a8;background:#140c1f;border-radius:12px;padding:8px 10px;margin:8px 0"><div style="display:flex;justify-content:space-between;font-size:13px;font-weight:800;color:#d8b4fe"><span>🍾 Drinks</span>' + (xId ? '<button class="linkbtn" type="button" id="' + xId + '" style="color:#d8b4fe">✕</button>' : '') + '</div>' + inner + '</div>';
 const dkInc = (o, sg) => { const r = {}; DK.forEach((k) => { const v = Math.round(Number(o && o[k]) || 0); if (v) r[k] = increment(sg * v); }); return r; };
 // Le dispatch complet (MOUSSE) a deux piles : ce qu'il a sur lui, et son dépôt (ce qu'il garde ailleurs).
 const DEP = (id) => id + '-depot';
@@ -2953,13 +2955,14 @@ function finCard(s) {
   const mine = st(me.mid), f = ret.f;
   if (!f) return '<button class="btn ghost" id="finOpen" style="margin-top:4px">🌙 Terminer ma soirée</button>';
   const to = me.role === 'complet' ? null : mousseDispo();
-  let h = '<div class="card"><div class="label">🌙 Terminer ma soirée</div><div>Il te reste <b>' + (mine.L || 0) + ' L · ' + (mine.XL || 0) + ' XL</b>.</div>';
+  let h = '<div class="card"><div class="label">🌙 Terminer ma soirée</div><div>Il te reste <b>' + esc(qty(mine)) + '</b>.</div>';
   if (f.solde != null && Math.round(f.solde)) h += f.solde < 0 // v54 : ce que le dispatch lui doit (ou ce qu'il doit encore)
     ? '<div style="margin:10px 0;background:#2e1065;border-radius:12px;padding:12px;text-align:center"><div class="small" style="color:#ddd6fe">Argent</div><div style="font-size:21px;font-weight:900;color:#fff">💵 Le dispatch te doit ' + money(-f.solde) + '</div></div>'
     : '<div style="margin:10px 0;background:#1f2633;border-radius:12px;padding:12px;text-align:center"><div class="small">Argent</div><div style="font-size:21px;font-weight:900">💰 Tu dois encore remettre ' + money(f.solde) + '</div></div>';
   if (to) {
     h += '<div class="seg" id="finMode" style="margin:8px 0">' + [['garde', 'Je garde tout'], ['rends', 'Je rends à ' + esc(to.nom)]].map((x) => '<button data-m="' + x[0] + '" class="' + (f.mode === x[0] ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div>';
     if (f.mode === 'rends') h += ['L', 'XL'].map((k) => '<div class="step"><span>' + k + '</span><button data-fk="' + k + '" data-d="-1">−</button><div class="v">' + f[k] + '</div><button data-fk="' + k + '" data-d="1">+</button></div>').join('') +
+      (dkN(st(me.mid)) > 0 ? dkBox(DK.map((k) => dkRowS(k, f[k] || 0, 'data-fdk', st(me.mid)[k] || 0)).join('')) : '') + // v110 : drinks rendus en fin de soirée
       '<div class="small">' + esc(to.nom) + ' devra confirmer « Reçu ✓ ». Ce que tu ne rends pas, tu le gardes pour la prochaine fois.</div>';
     else h += '<div class="small">Tu le gardes pour la prochaine fois. Tu le verras au prochain check-in.</div>';
   } else h += '<div class="small" style="margin-top:6px">' + (me.role === 'complet' ? 'Ton stock reste à toi.' : 'MOUSSE n’est pas en ligne : tu gardes ton stock pour la prochaine fois.') + '</div>';
@@ -2967,10 +2970,11 @@ function finCard(s) {
   return h;
 }
 function bindFinCard(s) {
-  if ($('finOpen')) $('finOpen').onclick = () => { const m = st(me.mid); ret.f = { mode: 'garde', L: m.L || 0, XL: m.XL || 0, solde: null }; renderSoiree(); if (!isStaff()) soldeMoi().then((so) => { if (ret.f) { ret.f.solde = so.pret ? so.pret.cash : so.tot; renderSoiree(); } }).catch(() => {}); };
+  if ($('finOpen')) $('finOpen').onclick = () => { const m = st(me.mid); ret.f = Object.assign({ mode: 'garde', L: m.L || 0, XL: m.XL || 0, solde: null }, dkPick(m)); renderSoiree(); if (!isStaff()) soldeMoi().then((so) => { if (ret.f) { ret.f.solde = so.pret ? so.pret.cash : so.tot; renderSoiree(); } }).catch(() => {}); };
   const f = ret.f; if (!f) return;
   document.querySelectorAll('#finMode button').forEach((b) => { b.onclick = () => { f.mode = b.dataset.m; renderSoiree(); }; });
   document.querySelectorAll('[data-fk]').forEach((b) => { b.onclick = () => { const k = b.dataset.fk, m = st(me.mid); f[k] = Math.max(0, Math.min(m[k] || 0, f[k] + Number(b.dataset.d))); renderSoiree(); }; });
+  document.querySelectorAll('[data-fdk]').forEach((b) => { b.onclick = () => { const [k, d] = b.dataset.fdk.split('|'), m = st(me.mid); f[k] = Math.max(0, Math.min(m[k] || 0, (f[k] || 0) + Number(d))); renderSoiree(); }; });
   if ($('finCancel')) $('finCancel').onclick = () => { ret.f = null; renderSoiree(); };
   if ($('finGo')) $('finGo').onclick = async () => {
     if (myCmds.length) { $('finErr').textContent = 'Tu as encore des commandes.'; return; }
@@ -2978,10 +2982,11 @@ function bindFinCard(s) {
     ret.busy = true; $('finGo').disabled = true;
     try {
       const b = writeBatch(db);
-      if (to && f.mode === 'rends' && (f.L || f.XL)) b.set(doc(collection(db, 'retours')), { de: me.mid, deNom: me.nom, vers: to.id, versNom: to.nom, L: f.L, XL: f.XL, statut: 'attente', soiree: s.id, le: serverTimestamp() });
+      const fr = Object.assign({ L: f.L, XL: f.XL }, dkPick(f)); // v110
+      if (to && f.mode === 'rends' && (f.L || f.XL || dkN(fr))) b.set(doc(collection(db, 'retours')), Object.assign({ de: me.mid, deNom: me.nom, vers: to.id, versNom: to.nom, L: f.L, XL: f.XL, statut: 'attente', soiree: s.id, le: serverTimestamp() }, dkPick(f)));
       b.update(doc(db, 'soirees', s.id), { statut: 'terminee', finLe: serverTimestamp() });
       await b.commit();
-      if (to && f.mode === 'rends' && (f.L || f.XL)) notifyDispatch('📦 ' + me.nom + ' te rend ' + f.L + ' L · ' + f.XL + ' XL', to.id);
+      if (to && f.mode === 'rends' && (f.L || f.XL || dkN(fr))) notifyDispatch('📦 ' + me.nom + ' te rend ' + qty(fr), to.id);
       ret.f = null; ret.busy = false; finState.me = null; renderSoiree(); initFin(); loadFin('me');
     } catch (e) { ret.busy = false; if ($('finErr')) $('finErr').textContent = msg(e); if ($('finGo')) $('finGo').disabled = false; }
   };
@@ -2990,13 +2995,13 @@ function bindFinCard(s) {
 function drawRetMine() {
   const box = $('retMine'); if (!box) return;
   const r = ret.mine.filter((x) => { const t = x.le && x.le.toDate ? x.le.toDate() : null; return !t || t >= soirStart(); }).slice(-1)[0];
-  box.innerHTML = r ? '<div class="small" style="text-align:center;margin:6px 0">📦 ' + r.L + ' L · ' + r.XL + ' XL rendus à ' + esc(r.versNom) + ' — ' + (r.statut === 'attente' ? 'en attente de confirmation…' : r.statut === 'recue' ? 'reçu ✓' : 'pas reçu ✗ (tu les as encore)') + '</div>' : '';
+  box.innerHTML = r ? '<div class="small" style="text-align:center;margin:6px 0">📦 ' + qty(r) + ' rendus à ' + esc(r.versNom) + ' — ' + (r.statut === 'attente' ? 'en attente de confirmation…' : r.statut === 'recue' ? 'reçu ✓' : 'pas reçu ✗ (tu les as encore)') + '</div>' : '';
 }
 // MOUSSE : « Fmj te rend 2 L · 2 XL » → Reçu ✓ / Pas reçu
 function drawRetCard() {
   const box = $('retCard'); if (!box) return;
   const att = ret.toMe.filter((x) => x.statut === 'attente');
-  box.innerHTML = att.length ? '<div class="card alert"><div class="label">📦 Stock qu’on te rend</div>' + att.map((r) => '<div class="item"><b>' + esc(r.deNom) + '</b> te rend <b>' + r.L + ' L · ' + r.XL + ' XL</b> (fin de soirée)' +
+  box.innerHTML = att.length ? '<div class="card alert"><div class="label">📦 Stock qu’on te rend</div>' + att.map((r) => '<div class="item"><b>' + esc(r.deNom) + '</b> te rend <b>' + qty(r) + '</b> (fin de soirée)' +
     '<div class="two" style="margin-top:8px"><button class="btn red sm" data-rtno="' + r.id + '">Pas reçu</button><button class="btn ok sm" data-rtyes="' + r.id + '">Reçu ✓</button></div></div>').join('') + '</div>' : '';
   box.querySelectorAll('[data-rtyes]').forEach((b) => { b.onclick = () => retDecide(att.find((x) => x.id === b.dataset.rtyes), true); });
   box.querySelectorAll('[data-rtno]').forEach((b) => { b.onclick = () => retDecide(att.find((x) => x.id === b.dataset.rtno), false); });
@@ -3008,10 +3013,11 @@ async function retDecide(r, ok) {
     b.update(doc(db, 'retours', r.id), { statut: ok ? 'recue' : 'refusee', decideLe: serverTimestamp() });
     if (ok) {
       const d = st(r.de);
-      const L = Math.min(r.L, d.L || 0), XL = Math.min(r.XL, d.XL || 0);
-      b.set(doc(db, 'stocks', r.de), { L: increment(-L), XL: increment(-XL) }, { merge: true });
-      b.set(doc(db, 'stocks', myMid()), { L: increment(L), XL: increment(XL) }, { merge: true });
-      b.set(doc(collection(db, 'mouvements')), { de: r.de, vers: myMid(), L, XL, type: 'retour', par: myMid(), le: serverTimestamp() });
+      const L = Math.min(r.L, d.L || 0), XL = Math.min(r.XL, d.XL || 0), D = {};
+      DK.forEach((k) => { const v = Math.min(r[k] || 0, d[k] || 0); if (v > 0) D[k] = v; }); // v110 : drinks
+      b.set(doc(db, 'stocks', r.de), Object.assign({ L: increment(-L), XL: increment(-XL) }, dkInc(D, -1)), { merge: true });
+      b.set(doc(db, 'stocks', myMid()), Object.assign({ L: increment(L), XL: increment(XL) }, dkInc(D, 1)), { merge: true });
+      b.set(doc(collection(db, 'mouvements')), Object.assign({ de: r.de, vers: myMid(), L, XL, type: 'retour', par: myMid(), le: serverTimestamp() }, D));
     }
     await b.commit();
   } catch (e) { alertBar(msg(e)); }
@@ -4779,7 +4785,7 @@ async function detteSweep() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 109;
+const APP_V = 110;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
@@ -5312,14 +5318,16 @@ function v72BindSheet(box) {
 function v72Stock() {
   const box = $('tabMstock'); if (!box || !me) return;
   const st = v72.st || { L: 0, XL: 0 }, att = v72.tr.find((t) => t.statut === 'attente');
-  let h = '<div class="card"><div class="label">Sur toi</div><div class="stock"><div><b>' + (st.L || 0) + '</b>L</div><div><b>' + (st.XL || 0) + '</b>XL</div></div></div>';
+  let h = '<div class="card"><div class="label">Sur toi</div><div class="stock"><div><b>' + (st.L || 0) + '</b>L</div><div><b>' + (st.XL || 0) + '</b>XL</div></div>' + (dkN(st) ? '<div class="small" style="text-align:center;color:#d8b4fe;margin-top:8px">🍾 ' + esc(dkTxt(st)) + '</div>' : '') + '</div>';
   if (att) h += '<div class="card alert"><b>⏳ ' + qty(att) + (att.vers === 'proprietaire' ? ' à ' + OWNER : ' au dispatch') + '</b><div class="small" style="margin:4px 0 8px">attend que ' + (att.vers === 'proprietaire' ? OWNER : 'le dispatch') + ' accepte · le stock reste à toi d’ici là</div><button class="btn ghost" data-v72s="annuler">Annuler</button></div>';
   else if (!v72.give) h += '<button class="btn" data-v72s="ouvrir" style="margin-bottom:12px">📦 Donner du stock</button>';
   if (v72.give && !att) {
     const g = v72.give, w = (k, l) => '<button class="' + (g.vers === k ? 'on' : '') + '" data-v72v="' + k + '">' + l + '</button>';
     const stp = (k) => '<div class="card center" style="margin:0;padding:8px">' + k + '<div style="display:flex;align-items:center;justify-content:center;gap:12px;margin-top:4px"><button class="btn ghost sm" style="width:36px;margin:0" data-v72g="' + k + '|-1">−</button><b style="font-size:24px">' + g[k] + '</b><button class="btn ghost sm" style="width:36px;margin:0" data-v72g="' + k + '|1">+</button></div><div class="small">sur ' + (st[k] || 0) + '</div></div>';
     h += '<div class="card"><b>📦 Donner du stock</b><div class="small" style="margin-top:8px">À qui ?</div><div class="seg">' + w('dispatch', '🎧 Au dispatch') + w('proprietaire', '👑 À ' + OWNER) + '</div>' +
-      '<div class="two" style="margin-top:8px">' + stp('L') + stp('XL') + '</div><div class="err">' + esc(v72.err) + '</div>' +
+      '<div class="two" style="margin-top:8px">' + stp('L') + stp('XL') + '</div>' +
+      (dkN(st) > 0 ? (g.dkOpen || dkN(g) ? dkBox(DK.map((k) => dkRowS(k, g[k] || 0, 'data-v72dk', st[k] || 0)).join(''), 'v72DkX') : '<button class="btn ghost" type="button" id="v72Dk" style="border:1px dashed #6b21a8;color:#d8b4fe;margin:8px 0 0;padding:9px">🍾 Drink +</button>') : '') + // v110
+      '<div class="err">' + esc(v72.err) + '</div>' +
       '<button class="btn ok" data-v72s="envoyer"' + (v72.busy ? ' disabled' : '') + '>' + (v72.busy ? '…' : 'Envoyer') + '</button><button class="btn ghost" data-v72s="fermer">Annuler</button>' +
       '<div class="small center" style="margin-top:6px">Le stock reste à toi tant que ce n’est pas accepté.</div></div>';
   }
@@ -5333,6 +5341,9 @@ function v72Stock() {
   h += '<div class="card"><div class="label">Derniers mouvements</div>' + (ev.length ? ev.map((e) => '<div class="v72ln" style="cursor:default"><div style="flex:1">' + esc(e.h) + (e.s ? '<div class="small">' + esc(e.s) + '</div>' : '') + '</div><b>' + esc(e.q) + '</b></div>').join('') : '<div class="small">Rien depuis 2 jours.</div>') + '</div>';
   box.innerHTML = h;
   box.querySelectorAll('[data-v72v]').forEach((el) => { el.onclick = () => { v72.give.vers = el.dataset.v72v; v72Stock(); }; });
+  if ($('v72Dk')) $('v72Dk').onclick = () => { v72.give.dkOpen = true; v72Stock(); };
+  if ($('v72DkX')) $('v72DkX').onclick = () => { v72.give.dkOpen = false; DK.forEach((k) => { v72.give[k] = 0; }); v72Stock(); };
+  box.querySelectorAll('[data-v72dk]').forEach((el) => { el.onclick = () => { const [k, d] = el.dataset.v72dk.split('|'); v72.give[k] = Math.max(0, Math.min(st[k] || 0, (v72.give[k] || 0) + Number(d))); v72Stock(); }; });
   box.querySelectorAll('[data-v72g]').forEach((el) => { el.onclick = () => { const [k, d] = el.dataset.v72g.split('|'); v72.give[k] = Math.max(0, Math.min(st[k] || 0, v72.give[k] + Number(d))); v72Stock(); }; });
   box.querySelectorAll('[data-v72s]').forEach((el) => { el.onclick = async () => {
     const x = el.dataset.v72s; v72.err = '';
@@ -5340,11 +5351,11 @@ function v72Stock() {
     if (x === 'fermer') { v72.give = null; return v72Stock(); }
     if (x === 'annuler' && att) { try { await v72Up(doc(db, 'transferts', att.id), { statut: 'annule', annuleLe: serverTimestamp() }); } catch (e) { v72.err = msg(e); } return v72Stock(); }
     if (x === 'envoyer') {
-      const g = v72.give; if (g.L + g.XL <= 0) { v72.err = 'Choisis au moins 1 L ou 1 XL.'; return v72Stock(); }
-      if (g.L > (st.L || 0) || g.XL > (st.XL || 0)) { v72.err = 'Tu n’as pas autant de stock.'; return v72Stock(); }
+      const g = v72.give; if (g.L + g.XL + dkN(g) <= 0) { v72.err = 'Choisis au moins 1 L, 1 XL ou 1 drink.'; return v72Stock(); }
+      if (g.L > (st.L || 0) || g.XL > (st.XL || 0) || DK.some((k) => (g[k] || 0) > (st[k] || 0))) { v72.err = 'Tu n’as pas autant de stock.'; return v72Stock(); }
       v72.busy = true; v72Stock();
       try {
-        await setDoc(doc(collection(db, 'transferts')), { de: me.mid, deNom: String(me.nom || '').slice(0, 60), vers: g.vers, L: g.L, XL: g.XL, statut: 'attente', le: serverTimestamp() });
+        await setDoc(doc(collection(db, 'transferts')), Object.assign({ de: me.mid, deNom: String(me.nom || '').slice(0, 60), vers: g.vers, L: g.L, XL: g.XL, statut: 'attente', le: serverTimestamp() }, dkPick(g)));
         if (g.vers === 'dispatch') notifyDispatch('📦 ' + me.nom + ' veut donner ' + qty(g) + ' au dispatch');
         v72.give = null;
       } catch (e) { v72.err = msg(e); }
@@ -5403,16 +5414,16 @@ function v72Cards() {
   }; });
 }
 async function v72TrOk(t, dest) {
-  const b = writeBatch(db), self = dest === RESERVE || dest === me.mid, n = { L: t.L || 0, XL: t.XL || 0 };
-  b.set(doc(db, 'stocks', t.de), { L: increment(-n.L), XL: increment(-n.XL) }, { merge: true });
+  const b = writeBatch(db), self = dest === RESERVE || dest === me.mid, n = Object.assign({ L: t.L || 0, XL: t.XL || 0 }, dkPick(t));
+  b.set(doc(db, 'stocks', t.de), Object.assign({ L: increment(-n.L), XL: increment(-n.XL) }, dkInc(n, -1)), { merge: true });
   const base = { dest, destNom: dest === RESERVE ? 'Réserve' : nomDe(dest), repPar: myMid(), repNom: me.nom || OWNER, repLe: serverTimestamp() };
   if (self) {
-    if (dest !== RESERVE) b.set(doc(db, 'stocks', dest), { L: increment(n.L), XL: increment(n.XL) }, { merge: true });
-    b.set(doc(collection(db, 'mouvements')), { de: t.de, vers: dest, L: n.L, XL: n.XL, type: 'transfert', par: myMid(), le: serverTimestamp() });
+    if (dest !== RESERVE) b.set(doc(db, 'stocks', dest), Object.assign({ L: increment(n.L), XL: increment(n.XL) }, dkInc(n, 1)), { merge: true });
+    b.set(doc(collection(db, 'mouvements')), Object.assign({ de: t.de, vers: dest, L: n.L, XL: n.XL, type: 'transfert', par: myMid(), le: serverTimestamp() }, dkPick(n)));
     b.update(doc(db, 'transferts', t.id), Object.assign({ statut: 'ok' }, base));
   } else {
     const dref = doc(collection(db, 'dons'));
-    b.set(dref, { de: t.de, vers: dest, L: n.L, XL: n.XL, par: myMid(), statut: 'attente', le: serverTimestamp(), transfert: t.id });
+    b.set(dref, Object.assign({ de: t.de, vers: dest, L: n.L, XL: n.XL, par: myMid(), statut: 'attente', le: serverTimestamp(), transfert: t.id }, dkPick(n)));
     b.update(doc(db, 'transferts', t.id), Object.assign({ statut: 'envoye', don: dref.id }, base));
   }
   await b.commit();
