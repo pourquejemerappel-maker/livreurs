@@ -2662,12 +2662,14 @@ const emtAtt = (c, p) => { p = p || {}; const mode = c.paieMode || p.mode || 'in
 function emtEtat(ref, m, t) { if (isPad(ref)) return { k: 'pad' };
   // v101 : plusieurs n° de réf. (« A + B ») → les montants de l'email sont additionnés.
   const rs = String(ref || '').toUpperCase().split(/\s*\+\s*/).filter(Boolean), xs = rs.map((r) => EM.map[r]);
-  const x = xs.every(Boolean) ? (xs.length > 1 ? { montant: xs.some((y) => y.montant == null) ? null : xs.reduce((s2, y) => s2 + y.montant, 0), de: xs.map((y) => y.de).filter(Boolean).join(', ') } : xs[0]) : null;
+  const x = xs.every(Boolean) ? (xs.length > 1 ? { montant: xs.some((y) => y.montant == null) ? null : xs.reduce((s2, y) => s2 + y.montant, 0), de: xs.map((y) => y.de).filter(Boolean).join(', '), boites: xs.map((y) => y.boite || '') } : xs[0]) : null;
   if (x) return x.montant != null && Math.abs(x.montant - m) > 0.5 ? { k: 'diff', x } : { k: 'ok', x };
   return Date.now() - (t || 0) < 3600000 || !EM.ok ? { k: 'att' } : { k: 'pas' }; }
+// v111 : dans quel courriel l'EMT est rentré → P = pokemonkeven9, G = guillaumepokemon93 (Wayne seulement)
+const evBoite = (x) => { if (!x) return ''; const L = [...new Set((x.boites || [x.boite || '']).map((b) => (/^guillaume/i.test(b) ? 'G' : 'P')))]; return ' ' + L.join('+'); };
 const EV_PILL = { ok: ['✓ email', '#14532d', '#86efac'], diff: ['⚠️ email', '#78350f', '#fde68a'], pas: ['❌ pas dans l’email', '#7f1d1d', '#fecaca'], att: ['⏳ pas encore lu', '#1f2937', '#d1d5db'], pad: ['🧾 terminal', '#374151', '#e5e7eb'] };
-const evPill = (e) => { const P = EV_PILL[e.k]; return '<span style="display:inline-block;border-radius:99px;padding:1px 8px;font-size:12px;font-weight:800;white-space:nowrap;background:' + P[1] + ';color:' + P[2] + '">' + P[0] + (e.k === 'diff' ? ' : ' + money(e.x.montant) : '') + '</span>'; };
-function emtBadge(c) { if (!isOwner() || !c.emtRef) return ''; try { const p = (hs.prv && hs.prv[c.id]) || prive[c.id], e = emtEtat(refsOf(c), emtAtt(c, p), tsMs(c.livreeLe)); return EV_PILL[e.k][0] + (e.k === 'diff' ? ' : ' + money(e.x.montant) : ''); } catch (e) { return ''; } }
+const evPill = (e) => { const P = EV_PILL[e.k]; return '<span style="display:inline-block;border-radius:99px;padding:1px 8px;font-size:12px;font-weight:800;white-space:nowrap;background:' + P[1] + ';color:' + P[2] + '">' + P[0] + (e.k === 'ok' || e.k === 'diff' ? evBoite(e.x) : '') + (e.k === 'diff' ? ' : ' + money(e.x.montant) : '') + '</span>'; };
+function emtBadge(c) { if (!isOwner() || !c.emtRef) return ''; try { const p = (hs.prv && hs.prv[c.id]) || prive[c.id], e = emtEtat(refsOf(c), emtAtt(c, p), tsMs(c.livreeLe)); return EV_PILL[e.k][0] + (e.k === 'ok' || e.k === 'diff' ? evBoite(e.x) : '') + (e.k === 'diff' ? ' : ' + money(e.x.montant) : ''); } catch (e) { return ''; } }
 function openEv() { ev.open = true; ev.day = ev.day || new Date(soirStart().getTime() - (Date.now() - soirStart().getTime() < 6 * 3600000 ? 86400000 : 0)); ev.data = null; ev.n = 8; ev.nx = 6; evLoad(); }
 function evClose() { ev.open = false; const o = $('evOv'); if (o) o.remove(); }
 async function evLoad() {
@@ -4785,7 +4787,7 @@ async function detteSweep() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 110;
+const APP_V = 111;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
