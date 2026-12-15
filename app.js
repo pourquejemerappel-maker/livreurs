@@ -1863,7 +1863,7 @@ function watchChat(c) {
   if (chatSub) { chatSub(); chatSub = null; } chatMsgs = []; chatFor = code;
   if (!code) return;
   chatSub = onSnapshot(query(collection(db, 'suivi', code, 'msgs'), orderBy('le', 'asc'), limit(60)), (qs) => {
-    const before = chatMsgs.length; chatMsgs = []; qs.forEach((d) => chatMsgs.push(d.data()));
+    const before = chatMsgs.length; chatMsgs = []; qs.forEach((d) => chatMsgs.push(Object.assign({ id: d.id }, d.data())));
     if (chatMsgs.length > before && chatMsgs.length && chatMsgs[chatMsgs.length - 1].de === 'client') { bip(); try { if (navigator.vibrate) navigator.vibrate([150, 80, 150]); } catch (e) {} }
     drawChat(); if (typeof SC !== 'undefined' && !SC.open) try { renderSoiree(); } catch (e) {} // v80 : rond rouge sur 💬 Client
   }, () => {});
@@ -1879,7 +1879,7 @@ function chatHtml(c) {
 function drawChat() {
   const box = $('chatFeed'); if (!box) return;
   box.innerHTML = chatMsgs.map((m) => { const t = m.le && m.le.toDate ? m.le.toDate() : new Date();
-    return '<div class="cm ' + (m.de === 'client' ? 'cthem' : 'cme') + '">' + (m.aud ? vocBulle(m) : esc(m.txt || '')) + (m.img ? '<img src="' + esc(m.img) + '" alt="photo">' : '') + '<div class="ct">' + (m.de === 'client' ? 'Client' : 'Moi') + ' · ' + t.getHours() + ':' + String(t.getMinutes()).padStart(2, '0') + '</div></div>'; }).join('') ||
+    return '<div class="cm ' + (m.de === 'client' ? 'cthem' : 'cme') + '">' + (m.aud || (m.media && m.media.type === 'vocal') ? vocBulle(m) : m.media && m.media.type === 'photo' ? '<button type="button" class="btn ghost sm" data-mph="' + esc(m.id || '') + '" data-n="' + (Number(m.media.n) || 0) + '" data-mime="' + esc(m.media.mime || 'image/jpeg') + '">📷 Voir la photo</button>' : esc(m.txt || '')) + (m.img ? '<img src="' + esc(m.img) + '" alt="photo">' : '') + '<div class="ct">' + (m.de === 'client' ? 'Client' : 'Moi') + ' · ' + t.getHours() + ':' + String(t.getMinutes()).padStart(2, '0') + '</div></div>'; }).join('') ||
     '<div class="small">Le client voit ici tes messages. Il peut te répondre, envoyer une photo ou un vocal.</div>';
   box.scrollTop = box.scrollHeight; vocBindPlay(box);
 }
@@ -1894,14 +1894,34 @@ const vocOk = () => !!(window.MediaRecorder && navigator.mediaDevices && navigat
 const mmss = (n) => Math.floor(n / 60) + ':' + String(Math.floor(n % 60)).padStart(2, '0');
 function vocRecRow() { const n = Math.min(VOC_MAX, Math.floor((Date.now() - VOC.t0) / 1000)); return '<div class="vrec"><span class="dot"></span><b id="vocT">Enregistre… ' + mmss(n) + '</b><button class="btn ghost sm" id="vocX">✕</button><button class="btn sm" id="vocGo">➤</button></div>'; }
 const AUDS = {};
-function vocBulle(m) { const k = String(m.aud).slice(-40); return '<div class="vb" data-vk="' + esc(k) + '"><button type="button" data-vp>▶</button><i><b></b></i><span>' + mmss(Number(m.dur) || 0) + '</span></div><audio class="hide" preload="none" src="' + esc(m.aud) + '"></audio>'; }
+function vocBulle(m) {
+  const md = m.media && !m.aud ? ' data-mid="' + esc(m.id || '') + '" data-n="' + (Number(m.media.n) || 0) + '" data-mime="' + esc(m.media.mime || 'audio/mp4') + '"' : '';
+  return '<div class="vb"><button type="button" data-vp>▶</button><i><b></b></i><span>' + mmss(Number(m.dur || (m.media && m.media.duree)) || 0) + '</span></div><audio class="hide" preload="none"' + md + (m.aud ? ' src="' + esc(m.aud) + '"' : '') + '></audio>';
+}
+// v116 : gros fichiers (vocal iPhone, photo du client via Mongo) rangés en morceaux : suivi/{code}/msgs/{id}/p/{0..n-1} { d }.
+const PART = 600000;
+function mediaParts(dataUrl) { const out = []; for (let i = 0; i < dataUrl.length; i += PART) out.push(dataUrl.slice(i, i + PART)); return out; }
+async function mediaLire(code, mid, n) {
+  const qs = await getDocs(collection(db, 'suivi', code, 'msgs', mid, 'p')); const parts = [];
+  qs.forEach((d) => { parts[Number(d.id)] = d.data().d || ''; });
+  if (parts.length < n || parts.some((x) => x == null)) throw new Error('fichier incomplet');
+  return parts.join('');
+}
 function vocBindPlay(box) {
   box.querySelectorAll('[data-vp]').forEach((bt) => {
     const vb = bt.parentElement, au = vb.nextElementSibling, bar = vb.querySelector('i b'), sp = vb.querySelector('span'), tot = sp.textContent;
     const maj = () => { const d = au.duration && isFinite(au.duration) ? au.duration : 0; bar.style.width = d ? Math.min(100, (au.currentTime / d) * 100) + '%' : '0'; bt.textContent = au.paused ? '▶' : '❚❚'; sp.textContent = au.paused && !au.currentTime ? tot : mmss(au.currentTime); };
     au.ontimeupdate = maj; au.onpause = maj; au.onplay = maj; au.onended = () => { au.currentTime = 0; maj(); };
-    bt.onclick = () => { document.querySelectorAll('audio').forEach((x) => { if (x !== au) x.pause(); }); if (au.paused) au.play().catch(() => {}); else au.pause(); };
+    bt.onclick = async () => {
+      document.querySelectorAll('audio').forEach((x) => { if (x !== au) x.pause(); });
+      if (!au.getAttribute('src') && au.dataset.mid && chatFor) { bt.textContent = '…'; try { au.src = await mediaLire(chatFor, au.dataset.mid, Number(au.dataset.n)); } catch (e) { bt.textContent = '⚠️'; return; } }
+      if (au.paused) au.play().catch(() => {}); else au.pause();
+    };
   });
+  box.querySelectorAll('[data-mph]').forEach((bt) => { bt.onclick = async () => {
+    if (!chatFor) return; bt.textContent = '…';
+    try { const src = await mediaLire(chatFor, bt.dataset.mph, Number(bt.dataset.n)); const im = document.createElement('img'); im.src = src; im.alt = 'photo'; bt.replaceWith(im); } catch (e) { bt.textContent = '⚠️ Photo pas disponible'; }
+  }; });
 }
 async function vocStart(redraw) {
   VOC.err = '';
@@ -1916,7 +1936,7 @@ async function vocStart(redraw) {
       const dur = Math.min(VOC_MAX, Math.round((Date.now() - VOC.t0) / 1000)); VOC.on = false;
       if (!VOC.annule && dur >= 1 && VOC.parts.length) {
         const blob = new Blob(VOC.parts, { type: mr.mimeType || type || 'audio/webm' });
-        if (blob.size > 650000) VOC.err = 'Vocal trop lourd, réessaie plus court.';
+        if (blob.size > 2000000) VOC.err = 'Vocal trop lourd, réessaie plus court.';
         else { const url = await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(blob); }); await chatSendVoc(url, dur); }
       }
       redraw();
@@ -1929,7 +1949,16 @@ async function vocStart(redraw) {
 function vocStop(annule) { VOC.annule = !!annule; if (VOC.mr && VOC.mr.state === 'recording') VOC.mr.stop(); else { VOC.on = false; } }
 async function chatSendVoc(aud, dur) {
   if (!chatFor) return;
-  try { await setDoc(doc(collection(db, 'suivi', chatFor, 'msgs')), { de: 'livreur', txt: '🎤 Vocal', aud, dur, le: serverTimestamp() }); }
+  try {
+    const ref = doc(collection(db, 'suivi', chatFor, 'msgs'));
+    if (aud.length <= PART) await setDoc(ref, { de: 'livreur', txt: '🎤 Vocal', aud, dur, le: serverTimestamp() });
+    else { // v116 : gros vocal (iPhone) → en morceaux, tout dans la même écriture
+      const parts = mediaParts(aud), b = writeBatch(db), mime = (aud.match(/^data:([^;,]+)/) || [])[1] || 'audio/mp4';
+      parts.forEach((d, i) => b.set(doc(db, 'suivi', chatFor, 'msgs', ref.id, 'p', String(i)), { d }));
+      b.set(ref, { de: 'livreur', txt: '🎤 Vocal', dur, media: { type: 'vocal', n: parts.length, mime, taille: Math.round(aud.length * 0.75) }, le: serverTimestamp() });
+      await b.commit();
+    }
+  }
   catch (e) { VOC.err = 'Vocal pas envoyé : ' + msg(e); }
 }
 function vocBind(redraw) {
@@ -1965,6 +1994,7 @@ async function closeSuivi(code, statut, site) {
     if (site) { await writeBatch(db).update(doc(db, 'suivi', code), { actif: false, statut, fermeLe: serverTimestamp() }).commit(); return; } // v80 : site → messages gardés 7 jours (Wayne seulement)
     await writeBatch(db).update(doc(db, 'suivi', code), { actif: false, statut }).commit();
     const qs = await getDocs(collection(db, 'suivi', code, 'msgs'));
+    for (const d of qs.docs) { if (d.data().media) { const ps = await getDocs(collection(db, 'suivi', code, 'msgs', d.id, 'p')); for (const p of ps.docs) await deleteDoc(p.ref); } } // v116 : morceaux des gros fichiers
     const b = writeBatch(db); let n = 0; qs.forEach((d) => { b.delete(d.ref); n++; }); if (n) await b.commit();
   } catch (e) { console.warn('suivi', e); }
 }
@@ -4842,7 +4872,7 @@ async function detteSweep() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 115;
+const APP_V = 116;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
