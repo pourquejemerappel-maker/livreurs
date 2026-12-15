@@ -1871,17 +1871,38 @@ function watchChat(c) {
 function bip() { try { const a = new (window.AudioContext || window.webkitAudioContext)(), o = a.createOscillator(), g = a.createGain(); o.frequency.value = 880; o.connect(g); g.connect(a.destination); g.gain.value = 0.15; o.start(); o.stop(a.currentTime + 0.25); if (navigator.vibrate) navigator.vibrate(200); } catch (e) {} }
 function chatHtml(c) {
   if (!c || !c.suivi) return '';
-  return '<div class="chatbox"><div class="label" style="margin-bottom:6px">💬 Client (anonyme)</div><div id="chatFeed" class="cfeed"></div>' +
-    '<div class="seg" style="margin:6px 0">' + [['🚗 En route', 'Je suis en route 🚗'], ['📍 Devant', 'Je suis arrivé, je suis devant'], ['📍 Derrière', 'Je suis arrivé, je suis derrière'], ['📍 À côté', 'Je suis arrivé, je suis à côté'], ['⏱ 5 min', 'Petit retard, environ 5 minutes']]
-      .map((x) => '<button data-say="' + esc(x[1]) + '">' + x[0] + '</button>').join('') + '</div>' +
-    (VOC.on ? vocRecRow() : '<div class="crow"><input id="chatTxt" maxlength="300" placeholder="Écrire au client…"><label class="cpic">📷<input type="file" id="chatPic" accept="image/*" class="hide"></label>' + (vocOk() ? '<button type="button" class="cpic vocMic" id="chatMic" aria-label="Vocal">' + MIC_SVG + '</button>' : '') + '<button class="btn sm" id="chatSend">➤</button></div>') + '<div class="err" id="vocErr">' + esc(VOC.err || '') + '</div></div>';
+  // v117 : fenêtre presque plein écran, sans suggestions (Wayne pourra les remettre plus tard)
+  chatCss();
+  return '<div class="chatPop"><div class="chatbox"><div class="chHead"><div style="flex:1;min-width:0"><div class="chT">Client' + (c.siteCmd ? ' · ' + esc(c.siteCmd) : '') + '</div>' + (c.adresse ? '<div class="chA">' + esc(c.adresse) + '</div>' : '') + '</div><button type="button" class="chX" data-sc="tog" aria-label="Fermer">✕</button></div>' +
+    '<div id="chatFeed" class="cfeed"></div><div class="chFoot">' +
+    (VOC.on ? vocRecRow() : '<div class="crow"><label class="cpic">📷<input type="file" id="chatPic" accept="image/*" class="hide"></label><input id="chatTxt" maxlength="300" placeholder="Message…">' + (vocOk() ? '<button type="button" class="cpic vocMic" id="chatMic" aria-label="Vocal">' + MIC_SVG + '</button>' : '') + '<button class="btn sm" id="chatSend">➤</button></div>') + '<div class="err" id="vocErr">' + esc(VOC.err || '') + '</div><div class="err" id="chatErr"></div></div></div></div>';
+}
+let chatCssOk = false;
+function chatCss() {
+  if (chatCssOk) return; chatCssOk = true;
+  const st = document.createElement('style');
+  st.textContent = '.chatPop{position:fixed;inset:0;z-index:45;background:rgba(0,0,0,.6);display:flex;flex-direction:column;justify-content:flex-end}' +
+    '.chatPop .chatbox{margin:0;padding:0;height:calc(100% - 16px - env(safe-area-inset-top));display:flex;flex-direction:column;background:var(--bg);border-top:1px solid var(--line);border-radius:18px 18px 0 0;animation:chUp .18s ease-out}' +
+    '@keyframes chUp{from{transform:translateY(40px);opacity:.4}to{transform:none;opacity:1}}' +
+    '.chHead{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--line)}.chT{font-size:16px;font-weight:600}.chA{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+    '.chX{width:40px;height:40px;border-radius:20px;border:0;background:#2a2a30;color:#fff;font-size:18px;flex:none}' +
+    '.chatPop .cfeed{flex:1;max-height:none;overflow:auto;padding:10px 12px;-webkit-overflow-scrolling:touch}' +
+    '.chFoot{padding:10px 12px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}.chFoot .err:empty{display:none}' +
+    '.chatPop .cm.cnew{outline:1.5px solid var(--blue)}.chatPop .crow input{border-radius:18px}' +
+    'body:has(.chatPop){overflow:hidden}';
+  document.head.appendChild(st);
 }
 function drawChat() {
   const box = $('chatFeed'); if (!box) return;
-  box.innerHTML = chatMsgs.map((m) => { const t = m.le && m.le.toDate ? m.le.toDate() : new Date();
-    return '<div class="cm ' + (m.de === 'client' ? 'cthem' : 'cme') + '">' + (m.aud || (m.media && m.media.type === 'vocal') ? vocBulle(m) : m.media && m.media.type === 'photo' ? '<button type="button" class="btn ghost sm" data-mph="' + esc(m.id || '') + '" data-n="' + (Number(m.media.n) || 0) + '" data-mime="' + esc(m.media.mime || 'image/jpeg') + '">📷 Voir la photo</button>' : esc(m.txt || '')) + (m.img ? '<img src="' + esc(m.img) + '" alt="photo">' : '') + '<div class="ct">' + (m.de === 'client' ? 'Client' : 'Moi') + ' · ' + t.getHours() + ':' + String(t.getMinutes()).padStart(2, '0') + '</div></div>'; }).join('') ||
+  let lastMe = -1; chatMsgs.forEach((m, i) => { if (m.de !== 'client') lastMe = i; }); box.innerHTML = chatMsgs.map((m, i) => { const neu = m.de === 'client' && i > lastMe; const t = m.le && m.le.toDate ? m.le.toDate() : new Date();
+    return '<div class="cm ' + (m.de === 'client' ? 'cthem' : 'cme') + (neu ? ' cnew' : '') + '">' + (m.aud || (m.media && m.media.type === 'vocal') ? vocBulle(m) : m.media && m.media.type === 'photo' ? '<button type="button" class="btn ghost sm" data-mph="' + esc(m.id || '') + '" data-n="' + (Number(m.media.n) || 0) + '" data-mime="' + esc(m.media.mime || 'image/jpeg') + '">📷 Voir la photo</button>' : esc(m.txt || '')) + (m.img ? '<img src="' + esc(m.img) + '" alt="photo">' : '') + '<div class="ct">' + (m.de === 'client' ? 'Client' : 'Moi') + ' · ' + t.getHours() + ':' + String(t.getMinutes()).padStart(2, '0') + '</div></div>'; }).join('') ||
     '<div class="small">Le client voit ici tes messages. Il peut te répondre, envoyer une photo ou un vocal.</div>';
-  box.scrollTop = box.scrollHeight; vocBindPlay(box);
+  // v117 : toujours sur le dernier message, sauf si le livreur remonte lire les anciens (et pas de nouveau message)
+  const n = chatMsgs.length;
+  if (SC.atBot !== false || n > (SC.lastN || 0)) { box.scrollTop = box.scrollHeight; SC.atBot = true; } else box.scrollTop = SC.st || 0;
+  SC.lastN = n;
+  box.onscroll = () => { SC.st = box.scrollTop; SC.atBot = box.scrollHeight - box.scrollTop - box.clientHeight < 40; };
+  vocBindPlay(box);
 }
 // ---------------------------------------------------------------------------
 // v113 : vocaux dans le chat client ↔ livreur (1 minute au plus, qualité voix, rangés dans le message comme les photos).
@@ -5991,13 +6012,13 @@ function siteChatBlock(c, dp) {
   if (!c.suivi || c.type || (c.source === 'site' && !siteOn())) return ''; // v113 : chat aussi pour les commandes de Gotham
   const nCl = chatFor === c.suivi ? chatMsgs.filter((m) => m.de === 'client').length : 0, unread = SC.open ? 0 : Math.max(0, nCl - (SC.seen[c.id] || 0));
   let h = '<button class="btn lvBig lvGrey" data-sc="tog" style="margin-top:8px">💬 Client' + (unread ? ' <span style="background:#ef4444;color:#fff;border-radius:999px;padding:0 7px;font-size:13px">' + unread + '</span>' : '') + (SC.open ? ' ▴' : '') + '</button>';
-  if (SC.open) h += chatHtml(c) + '<div class="err" id="chatErr"></div>';
+  if (SC.open) h += chatHtml(c);
   if (c.source === 'site' && c.statut === 'ici' && !dp && !c.bloque && dueOf(c) === 0) h += '<label class="btn lvBig" style="margin-top:8px;display:block;text-align:center;background:#2563eb;color:#fff">' + (SC.busy ? '…' : '📦 Laissé à la porte (client absent)') + '<input type="file" id="scPorte" accept="image/*" capture="environment" class="hide"></label><div class="small" style="text-align:center">Photo obligatoire · seulement quand c’est déjà payé</div>' + (SC.err ? '<div class="err" style="text-align:center">' + esc(SC.err) + '</div>' : '');
   return h;
 }
 function siteChatBind(c, s) {
   if (!c.suivi || c.type) return;
-  document.querySelectorAll('#soiree [data-sc]').forEach((b) => { b.onclick = () => { SC.open = !SC.open; if (chatFor === c.suivi) SC.seen[c.id] = chatMsgs.filter((m) => m.de === 'client').length; renderSoiree(); }; });
+  document.querySelectorAll('#soiree [data-sc]').forEach((b) => { b.onclick = () => { SC.open = !SC.open; SC.vu0 = SC.open ? (SC.seen[c.id] || 0) : null; SC.atBot = true; SC.lastN = 0; if (chatFor === c.suivi) SC.seen[c.id] = chatMsgs.filter((m) => m.de === 'client').length; renderSoiree(); }; });
   if (SC.open) {
     bindChat(); vocBind(() => { try { renderSoiree(); } catch (e) {} });
     const ti = $('chatTxt'); if (ti) { ti.value = SC.draft || ''; ti.oninput = (e) => { SC.draft = e.target.value; }; }
