@@ -1103,7 +1103,7 @@ function drawNfSugs() {
 function stockLeft(mid) { const s = st(mid); const q = queueOf(mid); const r = { L: (s.L || 0) - q.reduce((a, c) => a + (c.L || 0), 0), XL: (s.XL || 0) - q.reduce((a, c) => a + (c.XL || 0), 0) }; DK.forEach((k) => { r[k] = (s[k] || 0) - q.reduce((a, c) => a + (c[k] || 0), 0); }); return r; }
 async function optionsFor(o, skipId) {
   const X = pos(o);
-  const people = Object.values(soirees).filter((s) => working(s) && !isUberMid(s.mid) && (o.source !== 'site' || siteMids().includes(s.mid))); // v76 : commande du site → livreurs du test seulement
+  const people = Object.values(soirees).filter((s) => working(s) && !isUberMid(s.mid) && (o.source !== 'site' || siteMids().includes(s.mid)) && (o.source === 'site' || !isAlpha(s.mid))); // v115 : Alpha (test) jamais proposé pour une commande faite à la main // v76 : commande du site → livreurs du test seulement
   const cand = [];
   people.forEach((s) => {
     const q = queueOf(s.mid).filter((c) => c.id !== skipId), plan = planOf(q);
@@ -4842,7 +4842,7 @@ async function detteSweep() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 114;
+const APP_V = 115;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
