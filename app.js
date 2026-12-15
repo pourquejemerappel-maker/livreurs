@@ -836,7 +836,7 @@ function estime(a, b) { if (!a || !b || a.lat == null || b.lat == null) return 1
 const kOf = (a, b) => [a.lat, a.lon, b.lat, b.lon].map((x) => Number(x).toFixed(3)).join(',');
 // Demande à Google le temps de route de plusieurs départs vers une arrivée (avec ou sans trafic).
 async function googleTimes(origins, dest, trafic) {
-  const out = origins.map((o) => { const m = ttMem[kOf(o, dest)]; return m && Date.now() - m.t < 15 * 60000 ? m.min : null; });
+  const out = origins.map((o) => { const m = o && dest && o.lat != null && dest.lat != null ? ttMem[kOf(o, dest)] : null; return m && Date.now() - m.t < 15 * 60000 ? m.min : null; }); // v114 : départ sans position (adresse pas trouvée) → plus de plantage
   const need = origins.map((o, i) => (out[i] == null && o && o.lat != null ? i : -1)).filter((i) => i >= 0);
   if (!need.length || !cfg.mapsKey || dest.lat == null) return out.map((v, i) => (v == null ? estime(origins[i], dest) : v));
   try {
@@ -4842,7 +4842,7 @@ async function detteSweep() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 113;
+const APP_V = 114;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
