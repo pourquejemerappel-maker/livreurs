@@ -1507,6 +1507,14 @@ function lvFx(k) { // ✅ vert 2 secondes + vibration + petit son
   ov.innerHTML = '<div style="font-size:84px">✅</div><div style="font-size:34px;font-weight:900">' + esc(k) + ' REÇU</div><div style="font-size:21px;margin-top:10px">Tu peux donner<br><b>' + esc(c ? qtyTxt(c).replace(' · ', ' + ') : '') + '</b></div>';
   ov.onclick = () => ov.remove(); document.body.appendChild(ov); setTimeout(() => ov.remove(), 2200);
 }
+// v119 : commande du site — dès l'arrivée, le livreur voit si c'est déjà payé ou ce qu'il reste à encaisser.
+function sitePayBand(c) {
+  const tot = totNow(c, c.L || 0, c.XL || 0), due = dueOf(c), deja = Math.max(0, tot - due);
+  const box = (bg, bd, fg, t, sm) => '<div style="background:' + bg + ';border:1px solid ' + bd + ';color:' + fg + ';border-radius:12px;padding:10px;text-align:center;font-weight:800;font-size:17px;margin:6px 0">' + t + '<small style="display:block;font-weight:500;font-size:13px;margin-top:2px">' + sm + '</small></div>';
+  if (due <= 0) return box('#0f2a1a', '#166534', '#86efac', '✅ Déjà payé en ligne · ' + money(tot), 'rien à encaisser');
+  if (deja > 0) return box('#3a2a0e', '#78350f', '#fcd34d', '💵 À encaisser : ' + money(due), money(deja) + ' déjà payé en ligne');
+  return box('#3a2a0e', '#78350f', '#fcd34d', '💵 À encaisser : ' + money(due), 'pas encore payé');
+}
 function myOrdersHtml(s) {
   const mine = st(me.mid);
   const plan = myCmds.length ? planOf(myCmds) : [];
@@ -1542,8 +1550,8 @@ function myOrdersHtml(s) {
     if (c.source === 'site') { lv.L = c.L || 0; lv.XL = c.XL || 0; DK.forEach((k) => { lv[k] = c[k] || 0; }); }
     const tot = totNow(c, lv.L, lv.XL, lv);
     const dkRow = c.source === 'site' ? '' : '<div style="display:flex;gap:6px;margin:0 0 8px">' + DK.map((k) => { const mxk = (mine[k] || 0) - others.reduce((a, x) => a + (x[k] || 0), 0); return '<div style="flex:1;background:#111827;border-radius:12px;padding:6px;text-align:center' + (lv[k] ? ';outline:2px solid #a855f7' : '') + '"><div style="font-size:13px;font-weight:900;color:#e9d5ff">🍾 ' + DKN[k] + '</div><div class="small">' + DKP[k] + ' $</div><div style="display:flex;align-items:center;justify-content:space-between;margin-top:4px"><button class="btn ghost" style="width:34px;padding:6px 0" data-lq="' + k + '|-1">−</button><b style="font-size:20px">' + (lv[k] || 0) + '</b><button class="btn ghost" style="width:34px;padding:6px 0" data-lq="' + k + '|1"' + (!c.test && (lv[k] || 0) >= mxk ? ' disabled' : '') + '>+</button></div></div>'; }).join('') + '</div>';
-    h += '<span class="lvState lvSt2">📍 Sur place · ' + esc(c.client) + '</span><div class="lvQ">' + (c.source === 'site' ? 'Le client veut :' : 'Le client veut quoi ?') + '</div>' + row('L', maxL) + row('XL', maxXL) + dkRow +
-      (c.source === 'site' ? '<div class="small" style="text-align:center;color:#93c5fd">🌐 Commande du site : quantité fixe. Le client veut plus ? Livre celle-ci, puis ajoute une vente.</div>' : '') +
+    h += '<span class="lvState lvSt2">📍 Sur place · ' + esc(c.client) + '</span>' + (c.source === 'site' ? sitePayBand(c) : '') + '<div class="lvQ">' + (c.source === 'site' ? 'Le client veut :' : 'Le client veut quoi ?') + '</div>' + row('L', maxL) + row('XL', maxXL) + dkRow +
+      (c.source === 'site' ? '<div class="small" style="text-align:center;color:#93c5fd">🌐 Commande du site. Le client veut plus ? Donne celle-ci : tu pourras ajouter à l’étape suivante, <b>sur la même livraison</b>.</div>' : '') +
       '<div class="small" style="text-align:center">Sur toi : ' + esc(qty(mine)) + '</div><div class="err" id="mcErr" style="text-align:center">' + esc(lv.err) + '</div>' +
       '<div class="lvPrice">Prix<b>' + (lv.L + lv.XL + dkN(lv) ? money(tot) : '—') + '</b></div><div class="lvGrow"></div>' +
       '<button class="btn lvBig lvGrey" id="lvCmdOk"' + (lv.L + lv.XL + dkN(lv) && !lv.busy ? '' : ' disabled') + '>' + (lv.busy ? '…' : 'OK') + '</button>' + more;
@@ -4893,7 +4901,7 @@ async function detteSweep() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 118;
+const APP_V = 119;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
