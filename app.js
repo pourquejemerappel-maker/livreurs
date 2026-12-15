@@ -1507,13 +1507,12 @@ function lvFx(k) { // ✅ vert 2 secondes + vibration + petit son
   ov.innerHTML = '<div style="font-size:84px">✅</div><div style="font-size:34px;font-weight:900">' + esc(k) + ' REÇU</div><div style="font-size:21px;margin-top:10px">Tu peux donner<br><b>' + esc(c ? qtyTxt(c).replace(' · ', ' + ') : '') + '</b></div>';
   ov.onclick = () => ov.remove(); document.body.appendChild(ov); setTimeout(() => ov.remove(), 2200);
 }
-// v119 : commande du site — dès l'arrivée, le livreur voit si c'est déjà payé ou ce qu'il reste à encaisser.
+// v119/v120 : commande du site — DÉJÀ PAYÉ (vert) ; sinon PAS PAYÉ (rouge) : ramasser le montant et cocher avant OK.
 function sitePayBand(c) {
-  const tot = totNow(c, c.L || 0, c.XL || 0), due = dueOf(c), deja = Math.max(0, tot - due);
-  const box = (bg, bd, fg, t, sm) => '<div style="background:' + bg + ';border:1px solid ' + bd + ';color:' + fg + ';border-radius:12px;padding:10px;text-align:center;font-weight:800;font-size:17px;margin:6px 0">' + t + '<small style="display:block;font-weight:500;font-size:13px;margin-top:2px">' + sm + '</small></div>';
-  if (due <= 0) return box('#0f2a1a', '#166534', '#86efac', '✅ Déjà payé en ligne · ' + money(tot), 'rien à encaisser');
-  if (deja > 0) return box('#3a2a0e', '#78350f', '#fcd34d', '💵 À encaisser : ' + money(due), money(deja) + ' déjà payé en ligne');
-  return box('#3a2a0e', '#78350f', '#fcd34d', '💵 À encaisser : ' + money(due), 'pas encore payé');
+  const tot = totNow(c, c.L || 0, c.XL || 0), due = dueOf(c);
+  if (due <= 0) return '<div style="background:#0f2a1a;border:2px solid #16a34a;border-radius:14px;padding:14px;text-align:center;margin:8px 0"><div style="font-size:40px;line-height:1">✅</div><div style="font-size:28px;font-weight:900;color:#86efac">DÉJÀ PAYÉ</div><div style="font-size:13px;color:#86efac">' + money(tot) + ' en ligne · ne demande rien</div></div>';
+  return '<div style="background:#3a1517;border:2px solid #dc2626;border-radius:14px;padding:14px;text-align:center;margin:8px 0"><div style="font-size:40px;line-height:1">⛔</div><div style="font-size:26px;font-weight:900;color:#fca5a5">PAS PAYÉ</div><div style="font-size:17px;font-weight:800;color:#fecaca;margin-top:4px">Ramasse ' + money(due) + ' avant de donner</div></div>' +
+    '<label style="display:flex;align-items:center;gap:10px;padding:12px;margin:0 0 8px;border:2px solid ' + (lv.ram ? '#16a34a' : '#dc2626') + ';border-radius:12px;font-size:17px;font-weight:800;cursor:pointer"><input type="checkbox" id="lvRam" style="width:24px;height:24px"' + (lv.ram ? ' checked' : '') + '> Oui, j’ai ramassé ' + money(due) + '</label>';
 }
 function myOrdersHtml(s) {
   const mine = st(me.mid);
@@ -1523,7 +1522,7 @@ function myOrdersHtml(s) {
     '<p class="small" style="margin-bottom:0">Départ : ' + esc(s.adresse || '') + '</p></details>';
   if (!myCmds.length) return '<div class="card center" style="padding:28px 14px"><div style="font-size:38px">🌙</div><div style="font-size:18px;font-weight:700;margin:8px 0 4px">Pas de commande pour l’instant</div><div class="small">Le dispatch t’en enverra une ici.</div></div>' + soir + venteHtml(s) + finCard(s);
   const c = myCmds[0];
-  if (lv.for !== c.id) { const x = lvLoad(c.id); Object.assign(lv, { for: c.id, tOk: false, panel: null, step: 'cmd', L: c.L || 0, XL: c.XL || 0, CASAR: c.CASAR || 0, GRE: c.GRE || 0, R1800: c.R1800 || 0, pay: '', p: null, cashOk: false, ok: false, err: '', busy: false, waitDig: false }, x || {}); }
+  if (lv.for !== c.id) { const x = lvLoad(c.id); Object.assign(lv, { for: c.id, tOk: false, panel: null, step: 'cmd', L: c.L || 0, XL: c.XL || 0, CASAR: c.CASAR || 0, GRE: c.GRE || 0, R1800: c.R1800 || 0, pay: '', p: null, cashOk: false, ok: false, err: '', busy: false, waitDig: false, ram: false }, x || {}); }
   const dp = c.demandePaie;
   // Le dispatch vient de répondre à l'EMT / crypto ?
   if (dp) lv.waitDig = true;
@@ -1550,11 +1549,12 @@ function myOrdersHtml(s) {
     if (c.source === 'site') { lv.L = c.L || 0; lv.XL = c.XL || 0; DK.forEach((k) => { lv[k] = c[k] || 0; }); }
     const tot = totNow(c, lv.L, lv.XL, lv);
     const dkRow = c.source === 'site' ? '' : '<div style="display:flex;gap:6px;margin:0 0 8px">' + DK.map((k) => { const mxk = (mine[k] || 0) - others.reduce((a, x) => a + (x[k] || 0), 0); return '<div style="flex:1;background:#111827;border-radius:12px;padding:6px;text-align:center' + (lv[k] ? ';outline:2px solid #a855f7' : '') + '"><div style="font-size:13px;font-weight:900;color:#e9d5ff">🍾 ' + DKN[k] + '</div><div class="small">' + DKP[k] + ' $</div><div style="display:flex;align-items:center;justify-content:space-between;margin-top:4px"><button class="btn ghost" style="width:34px;padding:6px 0" data-lq="' + k + '|-1">−</button><b style="font-size:20px">' + (lv[k] || 0) + '</b><button class="btn ghost" style="width:34px;padding:6px 0" data-lq="' + k + '|1"' + (!c.test && (lv[k] || 0) >= mxk ? ' disabled' : '') + '>+</button></div></div>'; }).join('') + '</div>';
-    h += '<span class="lvState lvSt2">📍 Sur place · ' + esc(c.client) + '</span>' + (c.source === 'site' ? sitePayBand(c) : '') + '<div class="lvQ">' + (c.source === 'site' ? 'Le client veut :' : 'Le client veut quoi ?') + '</div>' + row('L', maxL) + row('XL', maxXL) + dkRow +
+    h += '<span class="lvState lvSt2">📍 Sur place · ' + esc(c.client) + '</span><div class="lvQ">' + (c.source === 'site' ? 'Le client veut :' : 'Le client veut quoi ?') + '</div>' + row('L', maxL) + row('XL', maxXL) + dkRow +
+      (c.source === 'site' ? sitePayBand(c) : '') +
       (c.source === 'site' ? '<div class="small" style="text-align:center;color:#93c5fd">🌐 Commande du site. Le client veut plus ? Donne celle-ci : tu pourras ajouter à l’étape suivante, <b>sur la même livraison</b>.</div>' : '') +
       '<div class="small" style="text-align:center">Sur toi : ' + esc(qty(mine)) + '</div><div class="err" id="mcErr" style="text-align:center">' + esc(lv.err) + '</div>' +
-      '<div class="lvPrice">Prix<b>' + (lv.L + lv.XL + dkN(lv) ? money(tot) : '—') + '</b></div><div class="lvGrow"></div>' +
-      '<button class="btn lvBig lvGrey" id="lvCmdOk"' + (lv.L + lv.XL + dkN(lv) && !lv.busy ? '' : ' disabled') + '>' + (lv.busy ? '…' : 'OK') + '</button>' + more;
+      (c.source === 'site' ? '' : '<div class="lvPrice">Prix<b>' + (lv.L + lv.XL + dkN(lv) ? money(tot) : '—') + '</b></div>') + '<div class="lvGrow"></div>' +
+      '<button class="btn lvBig lvGrey" id="lvCmdOk"' + (lv.L + lv.XL + dkN(lv) && !lv.busy && !(c.source === 'site' && dueOf(c) > 0 && !lv.ram) ? '' : ' disabled') + '>' + (lv.busy ? '…' : 'OK') + '</button>' + more;
   } else if (!dp && lv.step === 'pay') {
     const due = dueOf(c), p = payNorm(c, parsePaie(lv.pay, due)), sum = p ? p.cash + p.emt + p.cry : 0, diff = due - sum, deja = dejaOf(c);
     h += '<span class="lvState lvSt2">📍 Sur place · ' + esc(c.client) + '</span><div class="lvOkBar"><span>✓ ' + esc(qtyTxt(c).replace(' · ', ' + ')) + '</span><b>' + (due < totNow(c, c.L || 0, c.XL || 0) ? 'À payer ' : 'Total ') + money(due) + '</b></div>' + (deja ? '<div class="small" style="text-align:center;color:#86efac;margin:-4px 0 6px">✓ ' + money(deja) + ' déjà reçu par ' + (c.paieMode === 'cry' ? 'crypto' : 'EMT') + ' · écris juste ce que le client te donne</div>' : '') +
@@ -1598,6 +1598,7 @@ function bindMyOrders(s) {
   // 1 → 2
   // v83 : l'heure part avec « en route » : maintenant + trajet + son choix (même lot → le site reçoit la bonne heure).
   if ($('lvTok')) $('lvTok').onchange = (e) => { lv.tOk = e.target.checked; renderSoiree(); };
+  if ($('lvRam')) $('lvRam').onchange = (e) => { lv.ram = e.target.checked; lvSave(); renderSoiree(); }; // v120
   clearInterval(window.__v83T); if ($('lvEta0')) window.__v83T = setInterval(() => { const el = $('lvEta0'); if (!el) return clearInterval(window.__v83T); el.textContent = hm(planOf(myCmds)[0]); }, 20000);
   const v83Eta = (dr) => { const p = planOf(myCmds)[0] || Date.now(); return Math.round(p + dr * 60000); };
   const v83Up = (b, eta) => { if (c.suivi) { b.update(doc(db, 'suivi', c.suivi), { eta, statut: 'assignee' }); etaSent[c.id] = eta; } };
@@ -1618,6 +1619,7 @@ function bindMyOrders(s) {
   if ($('lvCmdOk')) $('lvCmdOk').onclick = async () => {
     const L = lv.L, XL = lv.XL, dL = L - (c.L || 0), dXL = XL - (c.XL || 0), dD = DK.some((k) => (lv[k] || 0) !== (c[k] || 0)), dP = dkTot(lv) - dkTot(c);
     if (L + XL + dkN(lv) <= 0) return;
+    if (c.source === 'site' && dueOf(c) > 0 && !lv.ram) return; // v120 : « j'ai ramassé » obligatoire
     if (dL || dXL || dD) {
       const d = dL * cfg.prixL + dXL * cfg.prixXL + dP, enc = (Number(c.encaisser) || 0) + d;
       if (enc < 0) { lv.err = 'Le client a déjà payé plus que ça : écris au dispatch.'; return renderSoiree(); }
@@ -4901,7 +4903,7 @@ async function detteSweep() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 119;
+const APP_V = 120;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
