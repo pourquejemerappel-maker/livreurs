@@ -1558,9 +1558,10 @@ function myOrdersHtml(s) {
   } else if (!dp && lv.step === 'pay') {
     const due = dueOf(c), p = payNorm(c, parsePaie(lv.pay, due)), sum = p ? p.cash + p.emt + p.cry : 0, diff = due - sum, deja = dejaOf(c);
     h += '<span class="lvState lvSt2">📍 Sur place · ' + esc(c.client) + '</span><div class="lvOkBar"><span>✓ ' + esc(qtyTxt(c).replace(' · ', ' + ')) + '</span><b>' + (due < totNow(c, c.L || 0, c.XL || 0) ? 'À payer ' : 'Total ') + money(due) + '</b></div>' + (deja ? '<div class="small" style="text-align:center;color:#86efac;margin:-4px 0 6px">✓ ' + money(deja) + ' déjà reçu par ' + (c.paieMode === 'cry' ? 'crypto' : 'EMT') + ' · écris juste ce que le client te donne</div>' : '') +
-      '<div class="lvQ">Le client paie comment ?</div><input id="lvPayTxt" class="lvTxt" autocomplete="off" autocapitalize="none" value="' + esc(lv.pay) + '">' +
-      '<div id="lvPayRead">' + lvPayRead(p, due, diff) + '</div><div class="err" id="mcErr">' + esc(lv.err) + '</div><div class="lvGrow"></div>' +
-      '<button class="btn lvBack" id="lvBack">↩️ Le client change d’avis (retour à la commande)</button><button class="btn lvBig ok" id="lvPayOk"' + (lv.busy ? ' disabled' : '') + '>' + (lv.busy ? '…' : 'OK') + '</button>';
+      (c.source === 'site' ? '<div class="lvQ">Il t’a payé ' + money(due) + ' comment ?</div>' + [['cash', '💵 Cash'], ['emt', '📲 EMT'], ['crypto', '🪙 Crypto']].map((x, i) => '<button class="btn lvBig' + (i ? ' lvGrey' : '') + '" data-lvpm="' + x[0] + '" style="margin-bottom:8px;font-size:20px"' + (lv.busy ? ' disabled' : '') + '>' + x[1] + '</button>').join('') + '<div class="small" style="text-align:center">EMT ou crypto : attends que le dispatch confirme avant de donner</div>'
+        : '<div class="lvQ">Le client paie comment ?</div><input id="lvPayTxt" class="lvTxt" autocomplete="off" autocapitalize="none" value="' + esc(lv.pay) + '">' +
+      '<div id="lvPayRead">' + lvPayRead(p, due, diff) + '</div>') + '<div class="err" id="mcErr">' + esc(lv.err) + '</div><div class="lvGrow"></div>' +
+      '<button class="btn lvBack" id="lvBack">↩️ Le client change d’avis (retour à la commande)</button><button class="btn lvBig ok" id="lvPayOk"' + (lv.busy ? ' disabled' : '') + (c.source === 'site' ? ' style="display:none"' : '') + '>' + (lv.busy ? '…' : 'OK') + '</button>';
   } else {
     const p = dp ? { cash: Number(dp.cashDonne != null ? dp.cashDonne : dp.cash) || 0, emt: Number(dp.emt) || 0, cry: Number(dp.cry) || 0 } : (lv.p || { cash: 0, emt: 0, cry: 0 });
     const dig = p.emt + p.cry, digOk = !dig || (!dp && !c.bloque), cashOk = !p.cash || lv.cashOk, all = digOk && cashOk && !c.bloque;
@@ -1642,6 +1643,7 @@ function bindMyOrders(s) {
     $('lvPayTxt').oninput = (e) => { lv.pay = e.target.value; lv.err = ''; lv.tipOk = 0; const due = dueOf(c), p = payNorm(c, parsePaie(lv.pay, due)); $('lvPayRead').innerHTML = lvPayRead(p, due, due - (p ? p.cash + p.emt + p.cry : 0)); if ($('mcErr')) $('mcErr').textContent = ''; };
   }
   if ($('lvBack')) $('lvBack').onclick = () => { if ($('lvPayTxt')) $('lvPayTxt').blur(); lv.step = 'cmd'; lv.L = c.L || 0; lv.XL = c.XL || 0; DK.forEach((k) => { lv[k] = c[k] || 0; }); lv.err = ''; lvSave(); renderSoiree(); };
+  document.querySelectorAll('[data-lvpm]').forEach((b) => { b.onclick = () => { lv.pay = b.dataset.lvpm; lv.err = ''; if ($('lvPayOk')) $('lvPayOk').click(); }; }); // v121 : 1 toucher
   if ($('lvPayOk')) $('lvPayOk').onclick = async () => {
     if ($('lvPayTxt')) { lv.pay = $('lvPayTxt').value; $('lvPayTxt').blur(); }
     const due = dueOf(c), p = payNorm(c, parsePaie(lv.pay, due));
@@ -1662,7 +1664,7 @@ function bindMyOrders(s) {
       } else if (c.bloque) {
         await writeBatch(db).update(doc(db, 'commandes', c.id), { bloque: false, encaisser: totNow(c, c.L || 0, c.XL || 0), paieMode: 'cash', paye: false, porteLe: serverTimestamp() }).commit();
       }
-      lv.p = p; lv.step = 'wait'; lv.cashOk = false; lv.ok = false; lv.err = ''; lvSave();
+      lv.p = p; lv.step = 'wait'; lv.cashOk = !!(c.source === 'site' && lv.ram && p.cash && !dig); lv.ok = false; lv.err = ''; lvSave(); // v121 : déjà coché « j'ai ramassé »
     } catch (e) { lv.err = msg(e); }
     lv.busy = false; renderSoiree();
   };
@@ -4903,7 +4905,7 @@ async function detteSweep() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 120;
+const APP_V = 121;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
@@ -5900,22 +5902,31 @@ function xtLeft(c) { const mine = st(me.mid), qL = myCmds.reduce((a, x) => a + (
 function xtHtml(c) {
   const live = XT.list.find((x) => x.cid === c.id && ['attente', 'non', 'ok'].includes(x.statut));
   const done = XT.ok && XT.cid === c.id ? '<div class="lvPay lvDone" style="margin-top:8px">✅ ' + esc(XT.ok) + '</div>' : '';
-  const ask = (t) => '<div class="lvQ" style="margin-top:10px">' + t + '</div><button class="btn lvBig" data-xt="oui" style="margin-bottom:8px">➕ Oui</button><button class="btn lvBig lvGrey" id="mcDone">Non → Commande suivante</button>';
+  const ask = (t) => '<div class="lvQ" style="margin-top:10px">' + t + '</div><button class="btn lvBig" data-xt="oui" style="margin-bottom:4px">➕ Oui, ajouter</button><div class="small" style="text-align:center;margin-bottom:10px">Même livraison : pas de 2e livraison</div><button class="btn lvBig ok" id="mcDone">✓ Non, livraison terminée</button>';
+  const big = (bg, bd, fg, ic, t, sm) => '<div style="background:' + bg + ';border:2px solid ' + bd + ';border-radius:14px;padding:14px;text-align:center;margin-top:8px"><div style="font-size:36px;line-height:1">' + ic + '</div><div style="font-size:20px;font-weight:900;color:' + fg + '">' + t + '</div>' + (sm ? '<div style="font-size:14px;font-weight:700;color:' + fg + ';margin-top:4px">' + sm + '</div>' : '') + '</div>';
+  const back = '<button class="btn lvBig lvGrey" data-xt="retour" style="margin-top:10px">↩️ Retour (changer le paiement)</button>';
   if (live) {
     const q = qtyTxt(live).replace(' · ', ' + '), m = money(live.montant || 0) + ' ' + (live.mode === 'cry' ? 'crypto' : 'EMT');
-    if (live.statut === 'attente') return done + '<div class="lvPay lvWait" style="margin-top:8px">⏳ Extra ' + esc(q) + ' · ' + m + '<small>Attends le dispatch… ne donne rien encore' + (live.essai > 1 ? ' · ' + live.essai + 'e demande' : '') + '</small></div><button class="linkbtn" data-xt="annuler" style="display:block;margin:8px auto">Annuler l’extra</button>';
-    if (live.statut === 'non') return done + '<div class="lvPay" style="margin-top:8px;background:#3f1d1d;border-color:#7f1d1d;color:#fecaca">❌ Pas reçu · ' + esc(q) + ' · ' + m + '<small>Quand le client dit « envoyé » :</small></div><button class="btn lvBig" data-xt="redemander" style="margin-top:8px">🔁 Redemander</button><button class="linkbtn" data-xt="annuler" style="display:block;margin:8px auto">Annuler l’extra</button>';
-    return done + '<div class="lvPay lvDone" style="margin-top:8px">✅ ' + (live.mode === 'cry' ? 'Crypto' : 'EMT') + ' reçu — tu peux donner ' + esc(q) + '<small>enregistrement…</small></div>';
+    const hd = '<div class="lvQ" style="margin-top:8px">Ajout : ' + esc(q) + ' · ' + m + '</div>';
+    if (live.statut === 'attente') return done + hd + big('#3a2a0e', '#f59e0b', '#fcd34d', '⏳', 'Attends le dispatch', 'NE DONNE RIEN ENCORE') + '<div class="small" style="text-align:center;margin-top:6px">Le client envoie son ' + (live.mode === 'cry' ? 'crypto' : 'EMT') + '. Le dispatch confirme dès qu’il le reçoit.' + (live.essai > 1 ? ' · ' + live.essai + 'e demande' : '') + '</div>' + back;
+    if (live.statut === 'non') return done + hd + big('#3a1517', '#dc2626', '#fca5a5', '❌', 'Pas reçu', 'Ne donne pas') + '<div class="small" style="text-align:center;margin-top:6px">Quand le client dit « envoyé » :</div><button class="btn lvBig" data-xt="redemander" style="margin-top:6px">🔁 Redemander au dispatch</button>' + back;
+    return done + big('#0f2a1a', '#16a34a', '#86efac', '✅', (live.mode === 'cry' ? 'Crypto' : 'EMT') + ' reçu', 'Tu peux donner ' + esc(q));
   }
   if (XT.open && XT.cid === c.id) {
-    const left = xtLeft(c), tot = xtTot(XT.L, XT.XL);
+    // v121 : quantité → gros « À RAMASSER » → paiement obligatoire → cash : case « j'ai ramassé » obligatoire ; EMT / crypto : demande au dispatch.
+    const left = xtLeft(c), tot = xtTot(XT.L, XT.XL), n = XT.L + XT.XL;
     const ctr = (k) => '<div class="lvCtr"><button data-xt="q|' + k + '|-1">−</button><div><span>' + XT[k] + '</span> ' + k + '</div><button data-xt="q|' + k + '|1"' + (XT[k] >= left[k] ? ' style="opacity:.3"' : '') + '>+</button></div>';
-    const seg = '<div class="seg" style="margin:8px 0">' + [['cash', '💵 Cash'], ['int', '🟡 EMT'], ['cry', '🟣 Crypto']].map((x) => '<button data-xt="m|' + x[0] + '" class="' + (XT.mode === x[0] ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div>';
-    return '<div class="lvQ" style="margin-top:8px">Extra pour ' + esc(c.client) + '</div>' + ctr('L') + ctr('XL') +
-      '<div class="small" style="text-align:center">Sur toi (sans cette commande) : ' + left.L + ' L · ' + left.XL + ' XL</div><div class="lvPrice">Prix<b>' + (XT.L + XT.XL ? money(tot) : '—') + '</b></div>' + seg +
+    const seg = '<div style="display:flex;gap:6px;margin:8px 0">' + [['cash', '💵 Cash'], ['int', '📲 EMT'], ['cry', '🪙 Crypto']].map((x) => '<button data-xt="m|' + x[0] + '" class="btn lvBig' + (XT.mode === x[0] ? '' : ' lvGrey') + '" style="flex:1;padding:14px 2px;font-size:16px' + (XT.mode === x[0] ? ';outline:3px solid #f4f4f5' : '') + '">' + x[1] + '</button>').join('') + '</div>';
+    const ram = XT.mode === 'cash' && n ? '<label style="display:flex;align-items:center;gap:10px;padding:12px;margin:0 0 8px;border:2px solid ' + (XT.ram ? '#16a34a' : '#dc2626') + ';border-radius:12px;font-size:17px;font-weight:800;cursor:pointer"><input type="checkbox" data-xtram="1" style="width:24px;height:24px"' + (XT.ram ? ' checked' : '') + '> Oui, j’ai ramassé ' + money(tot) + '</label>' : '';
+    const can = n && !XT.busy && (XT.mode === 'int' || XT.mode === 'cry' || (XT.mode === 'cash' && XT.ram));
+    const lbl = XT.busy ? '…' : !n ? 'Choisis la quantité' : !XT.mode ? 'Choisis le paiement' : XT.mode === 'cash' ? (XT.ram ? '✅ Ajouter' : 'Coche « j’ai ramassé »') : '📨 Envoyer au dispatch';
+    return '<div class="lvQ" style="margin-top:8px">Il ajoute :</div>' + ctr('L') + ctr('XL') +
+      '<div class="small" style="text-align:center">Sur toi (sans cette commande) : ' + left.L + ' L · ' + left.XL + ' XL</div>' +
+      (n ? '<div style="background:#3a1517;border:2px solid #dc2626;border-radius:14px;padding:10px;text-align:center;margin-top:8px"><div style="font-size:13px;font-weight:800;color:#fca5a5">À RAMASSER</div><div style="font-size:40px;font-weight:900;color:#fecaca;line-height:1.1">' + money(tot) + '</div></div>' : '') +
+      (n ? '<div class="small" style="text-align:center;margin-top:8px">Il paie comment ?</div>' + seg : '') + ram +
       '<div class="err" style="text-align:center">' + esc(XT.err) + '</div>' +
-      '<button class="btn lvBig ok" data-xt="go"' + (XT.L + XT.XL && !XT.busy ? '' : ' disabled') + '>' + (XT.busy ? '…' : XT.mode === 'cash' ? '💵 ' + money(tot) + ' cash reçu — enregistrer' : 'Demander au dispatch') + '</button>' +
-      '<button class="linkbtn" data-xt="fermer" style="display:block;margin:8px auto">Fermer</button>';
+      '<button class="btn lvBig ' + (can ? 'ok' : 'lvGrey') + '" data-xt="go"' + (can ? '' : ' disabled') + '>' + lbl + '</button>' +
+      '<button class="btn lvBig lvGrey" data-xt="fermer" style="margin-top:8px">↩️ Retour</button>';
   }
   return done + ask(XT.ok && XT.cid === c.id ? 'Le client veut encore autre chose ?' : 'Le client veut autre chose ?');
 }
@@ -5932,18 +5943,22 @@ async function xtVente(o) {
   await b.commit();
   notifyDispatch('🛒 ' + me.nom + ' · extra ' + (o.client || '') + ' : ' + qtyTxt(o) + ' · ' + (cash ? tot + ' $ cash' : tot + ' $ ' + (o.mode === 'cry' ? 'crypto' : 'EMT') + ' ✓'));
 }
+document.addEventListener('change', (e) => { if (e.target && e.target.dataset && e.target.dataset.xtram) { XT.ram = e.target.checked; renderSoiree(); } }); // v121
 document.addEventListener('click', async (e) => {
   const t = e.target.closest && e.target.closest('[data-xt]'); if (!t || !me) return;
   const c = myCmds[0]; if (!c) return;
   const a = t.dataset.xt.split('|'), rr = () => renderSoiree();
-  if (a[0] === 'oui') { Object.assign(XT, { open: true, cid: c.id, L: 0, XL: 0, mode: 'cash', err: '', busy: false }); return rr(); }
+  if (a[0] === 'oui') { Object.assign(XT, { open: true, cid: c.id, L: 0, XL: 0, mode: '', ram: false, err: '', busy: false }); return rr(); }
   if (a[0] === 'fermer') { XT.open = false; return rr(); }
-  if (a[0] === 'q') { const left = xtLeft(c), k = a[1]; XT[k] = Math.max(0, Math.min(left[k], XT[k] + Number(a[2]))); XT.err = ''; return rr(); }
-  if (a[0] === 'm') { XT.mode = a[1]; XT.err = ''; return rr(); }
+  if (a[0] === 'q') { const left = xtLeft(c), k = a[1]; XT[k] = Math.max(0, Math.min(left[k], XT[k] + Number(a[2]))); XT.err = ''; XT.ram = false; return rr(); }
+  if (a[0] === 'm') { XT.mode = a[1]; XT.err = ''; XT.ram = false; return rr(); }
   const live = XT.list.find((x) => x.cid === c.id && ['attente', 'non'].includes(x.statut));
   if (a[0] === 'annuler' && live) { try { await deleteDoc(doc(db, 'extras', live.id)); } catch (err) { alertBar(msg(err)); } return; }
+  if (a[0] === 'retour' && live) { // v121 : on retire la demande et on revient à l'écran de l'ajout (même quantité) pour changer le paiement
+    try { await deleteDoc(doc(db, 'extras', live.id)); Object.assign(XT, { open: true, cid: c.id, L: live.L || 0, XL: live.XL || 0, mode: '', ram: false, err: '', busy: false }); } catch (err) { alertBar(msg(err)); } return rr(); }
   if (a[0] === 'redemander' && live) { try { await v72Up(doc(db, 'extras', live.id), { statut: 'attente', essai: (live.essai || 1) + 1, le: serverTimestamp() }); notifyDispatch('🔁 ' + me.nom + ' redemande : extra ' + (live.mode === 'cry' ? 'crypto' : 'EMT') + ' ' + money(live.montant || 0) + ' (' + live.client + ')'); } catch (err) { alertBar(msg(err)); } return; }
   if (a[0] !== 'go' || XT.busy) return;
+  if (!XT.mode || (XT.mode === 'cash' && !XT.ram)) return; // v121 : paiement choisi + « j'ai ramassé » obligatoires
   const L = XT.L, XL = XT.XL, left = xtLeft(c);
   if (!(L + XL > 0)) { XT.err = 'Mets au moins 1 L ou 1 XL.'; return rr(); }
   if (L > left.L || XL > left.XL) { XT.err = 'Pas assez de stock sur toi.'; return rr(); }
