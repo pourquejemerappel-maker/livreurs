@@ -405,6 +405,7 @@ function startLive() {
   dons.list = []; setTimeout(startDons, 0);
   setTimeout(startV72, 0); // v72
   setTimeout(startV73, 0); // v73
+  setTimeout(startV123, 0); // v123 : ajustements obligatoires
   setTimeout(startV75, 0); // v75
   setTimeout(startV78, 0); // v78
   setTimeout(startV82, 0); // v82
@@ -4919,7 +4920,7 @@ async function detteSweep() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 122;
+const APP_V = 123;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
@@ -5597,6 +5598,70 @@ async function v72DemOk(c) {
   document.head.appendChild(s);
 })();
 
+// =====================================================================
+// v123 : ajustements obligatoires. Wayne corrige une soirée ; la personne DOIT répondre avant de continuer (fenêtre bloquante).
+// ajustements/{id} : { mid, nom, type: 'approbation' | 'info', titre, sous, texte, lignes: [{ g, d, v }], montant, mDetail, bonus (id du bonus lié),
+//   statut: 'attente' | 'repondu', reponse: 'ok' | 'pascompris' | 'refus' | 'lu', repTexte, repLe, par, parNom, le }
+// Approbation acceptée → le bonus lié passe à « ok » (gardé du cash comme la paye) ; refusée → « refuse » ; pas compris → reste en attente.
+// Pas pendant qu'il est chez un client (commande « ici ») : la fenêtre attend la fin de la livraison.
+// =====================================================================
+const AJ = { list: [], busy: false, mode: null, txt: '', err: '' };
+function startV123() {
+  if (!me || isOwner()) return;
+  stops.push(onSnapshot(query(collection(db, 'ajustements'), where('mid', '==', me.mid), where('statut', '==', 'attente')), (qs) => {
+    AJ.list = []; qs.forEach((d) => AJ.list.push(Object.assign({ id: d.id }, d.data()))); AJ.list.sort((a, b) => tsMs(a.le) - tsMs(b.le));
+    AJ.mode = null; AJ.txt = ''; AJ.err = ''; ajDraw();
+  }, (e) => console.warn('v123', e)));
+  setInterval(ajDraw, 4000);
+}
+function ajDraw() {
+  let ov = $('ajOv'); const a = AJ.list[0];
+  const chez = myCmds.some((c) => c.statut === 'ici');
+  if (!a || chez) { if (ov) ov.remove(); return; }
+  const key = a.id + '|' + AJ.mode + '|' + AJ.busy + '|' + AJ.err;
+  if (ov && ov.dataset.k === key) return;
+  if (!ov) { ov = document.createElement('div'); ov.id = 'ajOv'; ov.style.cssText = 'position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,.78);display:flex;align-items:center;justify-content:center;padding:14px'; document.body.appendChild(ov); }
+  ov.dataset.k = key;
+  const info = a.type === 'info', col = info ? '#3b82f6' : '#f59e0b';
+  const lignes = (a.lignes || []).map((l) => '<div style="display:flex;justify-content:space-between;gap:8px"><span>' + esc(l.g || '') + '</span><b style="color:' + (l.v ? '#86efac' : '#d4d4d8') + ';text-align:right">' + esc(l.d || '') + '</b></div>').join('');
+  let h = '<div style="background:#16161b;border:2px solid ' + col + ';border-radius:18px;padding:16px;width:100%;max-width:420px;max-height:92vh;overflow:auto">' +
+    '<div style="text-align:center;font-size:36px">' + (info ? 'ℹ️' : '📋') + '</div>' +
+    '<div style="text-align:center;font-size:19px;font-weight:900;margin:4px 0 2px">' + esc(a.titre || 'Correction') + '</div>' +
+    '<div style="text-align:center;font-size:13px;color:#a1a1aa;margin-bottom:12px">' + esc(a.sous || '') + ' · de ' + esc(a.parNom || OWNER) + '</div>' +
+    '<div style="font-size:15px;line-height:1.5;white-space:pre-line">' + esc(a.texte || '') + '</div>' +
+    (lignes ? '<div style="background:#1f1f25;border-radius:10px;padding:8px 10px;margin:10px 0;font-size:14px;line-height:1.8">' + lignes + '</div>' : '') +
+    (a.montant ? '<div style="background:#0f2a1a;border:1px solid #166534;border-radius:12px;padding:10px;text-align:center;margin:10px 0"><div style="font-size:13px;color:#86efac">Pour toi, à garder du cash</div><div style="font-size:28px;font-weight:900;color:#86efac">+' + money(a.montant) + '</div>' + (a.mDetail ? '<div style="font-size:13px;color:#86efac">' + esc(a.mDetail) + '</div>' : '') + '</div>' : '') +
+    (a.note ? '<div style="font-size:14px;line-height:1.5;color:#bfdbfe;background:#111827;border:1px solid #1e3a5f;border-radius:10px;padding:8px 10px;margin:10px 0;white-space:pre-line">' + esc(a.note) + '</div>' : '');
+  if (info) h += '<button class="btn lvBig ok" data-aj="lu" style="margin-top:12px"' + (AJ.busy ? ' disabled' : '') + '>' + (AJ.busy ? '…' : '✓ J’ai lu') + '</button>';
+  else if (!AJ.mode) h += '<div style="text-align:center;font-size:16px;font-weight:800;margin:14px 0 8px">Tu as compris ?</div>' +
+    '<button class="btn lvBig" data-aj="ok" style="margin-bottom:8px"' + (AJ.busy ? ' disabled' : '') + '>' + (AJ.busy ? '…' : '✅ J’ai compris, j’accepte') + '</button>' +
+    '<button class="btn lvBig lvGrey" data-aj="m|pascompris" style="margin-bottom:8px">❓ Je comprends pas, expliquez-moi</button>' +
+    '<button class="linkbtn" data-aj="m|refus" style="display:block;margin:6px auto;color:#fca5a5">Je ne suis pas d’accord</button>';
+  else h += '<div style="font-size:15px;font-weight:800;margin:14px 0 6px">' + (AJ.mode === 'refus' ? 'Pourquoi tu n’es pas d’accord ? (obligatoire)' : 'Qu’est-ce que tu ne comprends pas ? (facultatif)') + '</div>' +
+    '<textarea id="ajTxt" maxlength="300" rows="3" style="width:100%;box-sizing:border-box;border-radius:10px;background:#0b0b0d;color:#f4f4f5;border:1px solid #3f3f46;padding:8px;font-size:15px">' + esc(AJ.txt) + '</textarea>' +
+    '<button class="btn lvBig ok" data-aj="' + AJ.mode + '" style="margin-top:8px"' + (AJ.busy ? ' disabled' : '') + '>' + (AJ.busy ? '…' : 'Envoyer à ' + esc(a.parNom || OWNER)) + '</button>' +
+    '<button class="linkbtn" data-aj="m|" style="display:block;margin:8px auto">↩️ Retour</button>';
+  h += '<div class="err" style="text-align:center">' + esc(AJ.err) + '</div></div>';
+  ov.innerHTML = h;
+  const t = $('ajTxt'); if (t) t.oninput = (e) => { AJ.txt = e.target.value; };
+  ov.querySelectorAll('[data-aj]').forEach((el) => { el.onclick = () => ajRep(a, el.dataset.aj); });
+}
+async function ajRep(a, v) {
+  if (v.startsWith('m|')) { AJ.mode = v.slice(2) || null; AJ.err = ''; return ajDraw(); }
+  if (AJ.busy) return;
+  const txt = String(($('ajTxt') && $('ajTxt').value) || AJ.txt || '').trim().slice(0, 300);
+  if (v === 'refus' && !txt) { AJ.err = 'Écris pourquoi.'; return ajDraw(); }
+  AJ.busy = true; AJ.err = ''; ajDraw();
+  try {
+    const b = writeBatch(db);
+    b.update(doc(db, 'ajustements', a.id), Object.assign({ statut: 'repondu', reponse: v, repLe: serverTimestamp() }, txt ? { repTexte: txt } : {}));
+    if (a.bonus && (v === 'ok' || v === 'refus')) b.update(doc(db, 'bonus', a.bonus), { statut: v === 'ok' ? 'ok' : 'refuse', repLe: serverTimestamp() });
+    await b.commit();
+    try { const tk = await auth.currentUser.getIdToken(); fetch(NOTIFIER, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tk }, body: JSON.stringify({ type: 'ajust', id: a.id }) }).catch(() => {}); } catch (e) {}
+    AJ.list = AJ.list.filter((x) => x.id !== a.id); AJ.mode = null; AJ.txt = '';
+  } catch (e) { AJ.err = msg(e); }
+  AJ.busy = false; ajDraw();
+}
 // ===== v73 : 💰 Mon cash (livreur) — un jour par carte (7 jours), détail à toucher (frais / bonus / donné au dispatch) ; 🎁 bonus donnés par Wayne ou MOUSSE =====
 // Maquettes approuvées 21 nov. : « Mon cash : paye, frais et bonus », détail du jour « totaux d'abord, le détail en touchant ».
 const v73 = { att: [], ref: [], data: null, busy: false, sel: null, open: null, bon: null, bErr: '' };
@@ -5610,7 +5675,7 @@ function startV73() {
 }
 function v73DrawAtt() {
   const box = $('v73Bon'); if (!box) return;
-  box.innerHTML = v73.att.filter((b) => b.type !== 'auto').map((b) => '<div class="card" style="border-color:#a16207;background:#1c1606;text-align:center"><div style="font-size:34px">🎁</div><b style="font-size:18px;color:#fbbf24">Bonus de ' + money(b.montant || 0) + '</b>' +
+  box.innerHTML = v73.att.filter((b) => b.type !== 'auto' && b.type !== 'ajust').map((b) => '<div class="card" style="border-color:#a16207;background:#1c1606;text-align:center"><div style="font-size:34px">🎁</div><b style="font-size:18px;color:#fbbf24">Bonus de ' + money(b.montant || 0) + '</b>' +
     '<div class="small" style="margin:4px 0 10px">de ' + esc(b.parNom || OWNER) + ' · « ' + esc(b.raison || '') + ' »<br>Tu le gardes du cash, comme ta paye.</div>' +
     '<button class="btn ok" data-v73b="' + b.id + '|ok">✅ Merci, j’accepte</button><button class="linkbtn" style="margin-top:8px" data-v73b="' + b.id + '|refuse">Refuser</button></div>').join('');
   box.querySelectorAll('[data-v73b]').forEach((el) => { el.onclick = async () => { const [id, rep] = el.dataset.v73b.split('|'); el.disabled = true;
