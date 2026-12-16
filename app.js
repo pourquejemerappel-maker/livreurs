@@ -2777,17 +2777,24 @@ const ev = { open: false, day: null, data: null, busy: false, n: 8, nx: 6 };
 const emtAtt = (c, p) => { p = p || {}; const mode = c.paieMode || p.mode || 'int', total = p.total || ((c.L || 0) * cfg.prixL + (c.XL || 0) * cfg.prixXL + dkTot(c) + (c.frais || 0));
   const pad = Number(p.padPart) || 0; // v103 : la partie PAD n'est pas un EMT
   return (mode === 'mix3' ? (p.interac || 0) : mode === 'mix' ? (p.interac != null ? p.interac : Math.max(0, total - (c.encaisser || 0))) : (c.extraDe ? (Number(c.encaisser) || total) : total)) - pad; };
+// v122 : retrouve le n° de l'email même s'il a été mal tapé (mots en trop, lettre doublée) → [clé, malTapé]
+function emtFind(r) {
+  if (EM.map[r]) return [r, false];
+  const f = refFix(r); if (EM.map[f]) return [f, true];
+  const k = Object.keys(EM.map).find((k2) => k2.length >= 8 && r.length - k2.length <= 16 && r.indexOf(k2) >= 0);
+  return k ? [k, true] : [null, false];
+}
 function emtEtat(ref, m, t) { if (isPad(ref)) return { k: 'pad' };
   // v101 : plusieurs n° de réf. (« A + B ») → les montants de l'email sont additionnés.
-  const rs = String(ref || '').toUpperCase().split(/\s*\+\s*/).filter(Boolean), xs = rs.map((r) => EM.map[r]);
+  const rs = String(ref || '').toUpperCase().split(/\s*\+\s*/).filter(Boolean), fs = rs.map(emtFind), mal = fs.some((f) => f[1]), xs = fs.map((f) => (f[0] ? EM.map[f[0]] : null));
   const x = xs.every(Boolean) ? (xs.length > 1 ? { montant: xs.some((y) => y.montant == null) ? null : xs.reduce((s2, y) => s2 + y.montant, 0), de: xs.map((y) => y.de).filter(Boolean).join(', '), boites: xs.map((y) => y.boite || '') } : xs[0]) : null;
-  if (x) return x.montant != null && Math.abs(x.montant - m) > 0.5 ? { k: 'diff', x } : { k: 'ok', x };
+  if (x) return x.montant != null && Math.abs(x.montant - m) > 0.5 ? { k: 'diff', x, mal } : { k: 'ok', x, mal };
   return Date.now() - (t || 0) < 3600000 || !EM.ok ? { k: 'att' } : { k: 'pas' }; }
 // v111 : dans quel courriel l'EMT est rentré → P = pokemonkeven9, G = guillaumepokemon93 (Wayne seulement)
 const evBoite = (x) => { if (!x) return ''; const L = [...new Set((x.boites || [x.boite || '']).map((b) => (/^guillaume/i.test(b) ? 'G' : 'P')))]; return ' ' + L.join('+'); };
 const EV_PILL = { ok: ['✓ email', '#14532d', '#86efac'], diff: ['⚠️ email', '#78350f', '#fde68a'], pas: ['❌ pas dans l’email', '#7f1d1d', '#fecaca'], att: ['⏳ pas encore lu', '#1f2937', '#d1d5db'], pad: ['🧾 terminal', '#374151', '#e5e7eb'] };
-const evPill = (e) => { const P = EV_PILL[e.k]; return '<span style="display:inline-block;border-radius:99px;padding:1px 8px;font-size:12px;font-weight:800;white-space:nowrap;background:' + P[1] + ';color:' + P[2] + '">' + P[0] + (e.k === 'ok' || e.k === 'diff' ? evBoite(e.x) : '') + (e.k === 'diff' ? ' : ' + money(e.x.montant) : '') + '</span>'; };
-function emtBadge(c) { if (!isOwner() || !c.emtRef) return ''; try { const p = (hs.prv && hs.prv[c.id]) || prive[c.id], e = emtEtat(refsOf(c), emtAtt(c, p), tsMs(c.livreeLe)); return EV_PILL[e.k][0] + (e.k === 'ok' || e.k === 'diff' ? evBoite(e.x) : '') + (e.k === 'diff' ? ' : ' + money(e.x.montant) : ''); } catch (e) { return ''; } }
+const evPill = (e) => { const P = EV_PILL[e.k]; return '<span style="display:inline-block;border-radius:99px;padding:1px 8px;font-size:12px;font-weight:800;white-space:nowrap;background:' + P[1] + ';color:' + P[2] + '">' + P[0] + (e.k === 'ok' || e.k === 'diff' ? evBoite(e.x) : '') + (e.k === 'diff' ? ' : ' + money(e.x.montant) : '') + (e.mal ? ' · mal tapé' : '') + '</span>'; };
+function emtBadge(c) { if (!isOwner() || !c.emtRef) return ''; try { const p = (hs.prv && hs.prv[c.id]) || prive[c.id], e = emtEtat(refsOf(c), emtAtt(c, p), tsMs(c.livreeLe)); return EV_PILL[e.k][0] + (e.k === 'ok' || e.k === 'diff' ? evBoite(e.x) : '') + (e.k === 'diff' ? ' : ' + money(e.x.montant) : '') + (e.mal ? ' · mal tapé' : ''); } catch (e) { return ''; } }
 function openEv() { ev.open = true; ev.day = ev.day || new Date(soirStart().getTime() - (Date.now() - soirStart().getTime() < 6 * 3600000 ? 86400000 : 0)); ev.data = null; ev.n = 8; ev.nx = 6; evLoad(); }
 function evClose() { ev.open = false; const o = $('evOv'); if (o) o.remove(); }
 async function evLoad() {
@@ -2799,7 +2806,7 @@ async function evLoad() {
     const ds = (await rangeDocs('dettes', 'regleLe', a, b)).filter((x) => x.regleRef && (x.statut === 'reglee' || x.statut === 'payee_att'));
     const items = cs.filter((c) => c.padRef).map((c) => ({ ref: 'PAD ' + c.padRef, m: Number((pv[c.id] || {}).padPart) || 0, t: tsMs(c.livreeLe), cl: c.client || 'Client', liv: c.livreurNom || nomDe(c.livreur), par: c.creeParNom || '' })).concat(cs.filter((c) => c.emtRef).map((c) => ({ ref: refsOf(c).toUpperCase(), m: emtAtt(c, pv[c.id]), t: tsMs(c.livreeLe), cl: c.client || 'Client', liv: c.livreurNom || nomDe(c.livreur), par: c.confirmeNom || '' })))
       .concat(ds.map((x) => ({ ref: String(x.regleRef).toUpperCase(), m: x.montant || 0, t: tsMs(x.regleLe), cl: '📒 ' + (x.client || 'Client'), liv: x.livreurNom || '', par: x.regleParNom || '' })));
-    const mine = new Set([].concat(...items.map((x) => x.ref.split(' + '))));
+    const mine = new Set([].concat(...items.map((x) => x.ref.split(' + ').map((r) => emtFind(r)[0] || r))));
     const extra = Object.keys(EM.map).map((k) => Object.assign({ k }, EM.map[k])).filter((x) => { const t = tsMs(x.recuLe); return t >= a.getTime() && t < b.getTime() && !mine.has(x.k); });
     const unk = []; await Promise.all(extra.map((x) => getDoc(doc(db, 'emtRefs', x.k)).then((s2) => { if (!s2.exists()) unk.push(x); }).catch(() => unk.push(x))));
     ev.data = { items: items.sort((x, y) => y.t - x.t), unk: unk.sort((x, y) => tsMs(y.recuLe) - tsMs(x.recuLe)) };
@@ -2820,7 +2827,7 @@ function evDraw() {
     h += '<div class="card center"><div class="small">Nuit du ' + esc(lab) + ' · ' + E.length + ' EMT entrés dans l’app</div><div style="display:flex;justify-content:space-around;margin-top:8px">' +
       [['ok', '✓ trouvés', '#86efac'], ['diff', '⚠️ montant', '#fde68a'], ['pas', '❌ pas trouvés', '#fca5a5']].concat(n('pad') ? [['pad', '🧾 terminal', '#e5e7eb']] : []).map((z) => '<div><b style="font-size:26px;color:' + z[2] + '">' + n(z[0]) + '</b><div class="small">' + z[1] + '</div></div>').join('') + '</div>' +
       (n('att') ? '<div class="small">' + n('att') + ' ⏳ pas encore lu' + (n('att') > 1 ? 's' : '') + '</div>' : '') +
-      '<div class="small" style="margin-top:6px">' + (bot ? 'dernière lecture des emails : ' + new Date(bot).toLocaleString('fr-CA', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '⚠️ le robot Gmail n’a encore rien envoyé') + '</div></div>';
+      '<div class="small" style="margin-top:6px">' + (bot ? 'dernier EMT reçu par email : ' + new Date(bot).toLocaleString('fr-CA', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) + ' · le robot lit les emails chaque minute' : '⚠️ le robot Gmail n’a encore rien envoyé') + '</div></div>';
     const row = (x) => '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line)"><span><b>' + esc(x.cl) + ' · ' + money(x.m) + '</b><br><span class="small">' + (x.liv ? '🛵 ' + esc(x.liv) + ' · ' : '') + 'réf. ' + esc(x.ref) + (x.e.x && x.e.x.de ? ' · de ' + esc(x.e.x.de) : '') + (x.par ? ' · entré par ' + esc(x.par) : '') + ' · ' + new Date(x.t).toLocaleTimeString('fr-CA', { hour: '2-digit', minute: '2-digit' }) + '</span></span>' + evPill(x.e) + '</div>';
     const bad = E.filter((x) => x.e.k === 'pas' || x.e.k === 'diff'), good = E.filter((x) => x.e.k === 'ok' || x.e.k === 'att');
     h += '<div class="card"><div class="label">À regarder</div>' + (bad.length ? bad.map(row).join('') : '<div class="small">Rien à regarder ✓</div>') + '</div>';
@@ -4441,7 +4448,14 @@ function nrAmt(c) { const p = nr.prv[c.id] || (hs.prv && hs.prv[c.id]) || {}; co
 function nrKind(c) { const m = c.paieMode || (nr.prv[c.id] || {}).mode; return m === 'cry' || m === 'mixc' ? 'cry' : 'int'; }
 // v63 : chaque EMT confirmé porte son numéro de référence (obligatoire, unique). Le nom de l'envoyeur n'est plus demandé.
 //       emtRefs/{REF} : { cmd, client, livreur, livreurNom, par, parNom, le } — créé une seule fois (un numéro = une seule commande).
-const normRef = (t) => String(t || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+// v122 : nettoie les erreurs vues : « Reference Number » collé devant, dernière lettre doublée (C1A… = 12 caractères, CA… = 8).
+const refFix = (R) => {
+  R = R.replace(/^(?:REFERENCE|REF|NUMBER|NUMERO|NO|N)+(?=C1A|CA)/, '');
+  if (/^C1A/.test(R) && R.length === 13 && R[12] === R[11]) R = R.slice(0, 12);
+  else if (/^CA/.test(R) && !/^C1/.test(R) && R.length === 9 && R[8] === R[7]) R = R.slice(0, 8);
+  return R;
+};
+const normRef = (t) => { const R = refFix(String(t || '').toUpperCase().replace(/[^A-Z0-9]/g, '')); return (typeof EM !== 'undefined' && EM.map && !EM.map[R] && emtFind(R)[0]) || R; };
 async function refCheck(R) {
   if (R.length < 6 || R.length > 40) return 'Colle le numéro de référence de l’EMT (6 à 40 lettres ou chiffres).';
   // v100 : PAD… = payé au terminal. Réservé à Wayne et MOUSSE ; peut se répéter (pas de contrôle « déjà utilisé »).
@@ -4905,7 +4919,7 @@ async function detteSweep() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 121;
+const APP_V = 122;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
