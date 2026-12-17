@@ -406,6 +406,7 @@ function startLive() {
   setTimeout(startV72, 0); // v72
   setTimeout(startV73, 0); // v73
   setTimeout(startV123, 0); // v123 : ajustements obligatoires
+  setTimeout(startV125, 0); // v125 : appels anonymes (438)
   setTimeout(startV75, 0); // v75
   setTimeout(startV78, 0); // v78
   setTimeout(startV82, 0); // v82
@@ -1189,7 +1190,7 @@ async function saveOrder(opt) {
     if (P.pad) { const pv = padParse(f.padRef || ''); if (!pv.ok) { f.busy = false; return ($('nfErr').textContent = 'N° de réf. PAD : ' + pv.err.replace('❌ ', '')); } PR = pv.R; const bad = await refCheck(PR); if (bad) { f.busy = false; return ($('nfErr').textContent = bad); } }
     const ref = doc(collection(db, 'commandes'));
     const code = newCode();
-    const data = { test: isTestName(f.client), suivi: code, client: f.client.trim() || 'Client', tel: f.tel.trim(), adresse: f.q.trim() || 'Pick-up', L: f.L, XL: f.XL, frais: f.frais, note: f.note.trim(),
+    const data = { test: isTestName(f.client), suivi: code, client: f.client.trim() || 'Client', tel: '', adresse: f.q.trim() || 'Pick-up', L: f.L, XL: f.XL, frais: f.frais, note: f.note.trim(),
       encaisser, paye: recu && (mode === 'int' || mode === 'cry'), bloque: !recu, statut: 'attente', livreur: null, retard: 0, creeLe: serverTimestamp(), creePar: myMid(), paieMode: mode };
     Object.assign(data, dkPick(f)); // v108
     if (R.length) { data.emtRef = R[0]; if (R.length > 1) data.emtRefs2 = R.slice(1); }
@@ -1201,7 +1202,7 @@ async function saveOrder(opt) {
     if (opt) Object.assign(data, await assignFields(opt, data));
     b.set(ref, data);
     b.set(doc(db, 'suivi', code), { actif: true, statut: opt ? 'assignee' : 'attente', eta: opt && !opt.type ? Math.round(opt.arr) : null, luid: opt ? uidOf(opt.mid) : null, prenom: prenom(data.client), le: serverTimestamp() });
-    b.set(doc(db, 'cmdPrive', ref.id), Object.assign({ actif: true, total: tot, mode, cash: encaisser, interac: tot - encaisser, recu, prixL: cfg.prixL, prixXL: cfg.prixXL, le: serverTimestamp() }, mode === 'mixc' ? { interac: 0, cryPart: tot - encaisser } : mode === 'mix3' ? { interac: P.emt + P.pad, cryPart: P.cry } : {}, P.pad ? { padPart: P.pad, padRef: PR } : {}, f.rab ? { rabais: f.rab.m, rabaisRaison: f.rab.r } : {}));
+    b.set(doc(db, 'cmdPrive', ref.id), Object.assign({ actif: true, total: tot, mode, cash: encaisser, interac: tot - encaisser, recu, prixL: cfg.prixL, prixXL: cfg.prixXL, tel: f.tel.trim(), telN: normTel(f.tel), le: serverTimestamp() }, mode === 'mixc' ? { interac: 0, cryPart: tot - encaisser } : mode === 'mix3' ? { interac: P.emt + P.pad, cryPart: P.cry } : {}, P.pad ? { padPart: P.pad, padRef: PR } : {}, f.rab ? { rabais: f.rab.m, rabaisRaison: f.rab.r } : {}));
     R.concat(PR ? [PR] : []).forEach((x) => refSet(b, x, { id: ref.id, client: data.client, livreur: data.livreur || '', livreurNom: data.livreurNom || '' }));
     if (opt) await nextFix(b, opt, data);
     await b.commit();
@@ -1399,11 +1400,12 @@ const qtyTxt = (c) => [c.L ? c.L + ' L' : '', c.XL ? c.XL + ' XL' : '', dkN(c) ?
 let livreesSoir = 0;
 setInterval(() => { if (me && (isOwner() || isStaff()) && curTab === 'direct' && !fx.id) renderQueues(); }, 30000);
 function msgBox(c, eta) {
+  const ctel = c.tel || (prive[c.id] && prive[c.id].tel) || ''; // v125 : le numéro est maintenant dans cmdPrive
   if (c.type === 'uber' && c.uberLien) eta = c.uberEta || eta;
   const t = c.type === 'pickup' ? 'Salut ' + prenom(c.client) + ' ! Tu peux venir chercher ta commande ici : ' + (c.pickAdr || '(adresse pas encore entrée)') + '. Écris-moi quand tu arrives.'
     : c.type === 'uber' ? (c.uberLien ? 'Salut ' + prenom(c.client) + ' ! Ta commande est en route en Uber, arrivée vers ' + hm(eta) + (ubL(c) ? '. Suis-la ici : ' + ubL(c) : '.') : 'Salut ' + prenom(c.client) + ' ! On commande ton Uber dès que l’EMT est confirmé.') : 'Salut ' + prenom(c.client) + ' ! Ton livreur arrive dans environ ' + Math.max(1, Math.round((eta - Date.now()) / 60000)) + ' minutes.' + (c.suivi ? ' Suis ta livraison ici : ' + SUIVI + c.suivi : '');
   return '<div class="msgc">' + esc(t) + '<div class="two" style="margin-top:8px"><button class="btn ghost sm" data-copy="' + esc(t) + '">Copier</button>' +
-    (c.tel ? '<a class="btn ok sm" style="text-align:center;text-decoration:none" href="sms:' + encodeURIComponent(c.tel) + '?&body=' + encodeURIComponent(t) + '">Texto à ' + esc(c.tel) + '</a>' : '<span class="small" style="align-self:center">Pas de téléphone : copie-le où tu parles au client.</span>') + '</div></div>';
+    (ctel ? '<a class="btn ok sm" style="text-align:center;text-decoration:none" href="sms:' + encodeURIComponent(ctel) + '?&body=' + encodeURIComponent(t) + '">Texto à ' + esc(ctel) + '</a>' : '<span class="small" style="align-self:center">Pas de téléphone : copie-le où tu parles au client.</span>') + '</div></div>';
 }
 async function qAct(a, id) {
   const c = cmds[id]; if (!c) return;
@@ -1605,7 +1607,7 @@ function bindMyOrders(s) {
   const v83Eta = (dr) => { const p = planOf(myCmds)[0] || Date.now(); return Math.round(p + dr * 60000); };
   const v83Up = (b, eta) => { if (c.suivi) { b.update(doc(db, 'suivi', c.suivi), { eta, statut: 'assignee' }); etaSent[c.id] = eta; } };
   if ($('lvRoute')) $('lvRoute').onclick = () => { if (!lv.tOk) { if ($('mcErr')) $('mcErr').textContent = 'Coche « Temps bien calculé ? » d’abord.'; return; }
-    act(() => { const b = writeBatch(db), eta = Math.round(Date.now() + ((c.trajet || 15) + (c.retard || 0)) * 60000); b.update(doc(db, 'commandes', c.id), { enRouteLe: serverTimestamp() }); v83Up(b, eta); return b.commit().then(() => notifyDispatch('🚗 ' + me.nom + ' est en route chez ' + c.client)); }); };
+    act(() => { const b = writeBatch(db), eta = Math.round(Date.now() + ((c.trajet || 15) + (c.retard || 0)) * 60000); b.update(doc(db, 'commandes', c.id), { enRouteLe: serverTimestamp() }); v83Up(b, eta); if (c.suivi) b.update(doc(db, 'suivi', c.suivi), { enRoute: true }); /* v125 */ return b.commit().then(() => notifyDispatch('🚗 ' + me.nom + ' est en route chez ' + c.client)); }); };
   // 2 : +5 min (le dispatch voit juste la nouvelle heure) · arrivé (le dispatch est averti)
   // v66 : −5 min (il arrive plus tôt) — jamais avant maintenant
   if ($('mcEarly')) $('mcEarly').onclick = () => { const eta = planOf(myCmds)[0] || 0; if (eta - 5 * 60000 < Date.now()) { if ($('mcErr')) $('mcErr').textContent = 'L’heure d’arrivée ne peut pas être avant maintenant.'; return; } act(() => { const b = writeBatch(db); b.update(doc(db, 'commandes', c.id), { retard: (c.retard || 0) - 5 }); v83Up(b, v83Eta(-5)); return b.commit(); }); };
@@ -4920,7 +4922,7 @@ async function detteSweep() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 124;
+const APP_V = 125;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
@@ -5212,6 +5214,7 @@ function mnItems() {
     if ($('vtOpen')) out.push({ ic: '➕', lab: me.uber ? 'Ajouter une commande moi-même' : 'Ajouter une vente', go: () => { mnClick('vtOpen'); mnScroll('#vtOpen'); } });
     if ($('lmTxt')) out.push({ ic: '💬', lab: 'Messages du dispatch', go: () => mnScroll($('lmTxt').closest('.card')) });
     out.push({ sec: 'Moi' });
+    if (appelsOk()) out.push({ ic: '📱', lab: 'Mon numéro', go: () => { TEL.edit = true; TEL.chg = false; TEL.err = ''; telDraw(); } }); // v125
     if ($('ubPause') || document.querySelector('[data-ubdispo]')) out.push({ ic: '🟢', lab: 'Disponible / Pas disponible', go: () => mnScroll($('ubPause') || document.querySelector('[data-ubdispo]')) });
     if (document.querySelector('#soiree .card.notif')) out.push({ ic: '🔔', lab: 'Notifications', go: () => mnScroll('#soiree .card.notif') });
     if ($('finOpen')) out.push({ ic: '🏁', lab: 'Terminer ma soirée', go: () => { mnClick('finOpen'); mnScroll('#finOpen'); } });
@@ -5606,6 +5609,83 @@ async function v72DemOk(c) {
 // Pas pendant qu'il est chez un client (commande « ici ») : la fenêtre attend la fin de la livraison.
 // =====================================================================
 const AJ = { list: [], busy: false, mode: null, txt: '', err: '' };
+// ===== v125 : appels anonymes par le 438 (Twilio) =====
+// Le livreur confirme son numéro une fois par soirée (pré-rempli) ; ☰ › 📱 Mon numéro pour le changer.
+// 📞 Appeler apparaît seulement quand il est arrivé (« ici »). Le serveur appelle le livreur, puis le client :
+// chacun voit seulement le 438. Le numéro du client reste dans cmdPrive (jamais chez le livreur).
+const TEL = { tel: '', soir: null, ok: false, edit: false, chg: false, val: '', err: '', busy: false, ap: null };
+let telSub = null;
+function appelsOk() { const a = cfg.appels; return !!(a && a.actif === true && me && delivers() && (!Array.isArray(a.mids) || a.mids.includes(myMid()))); }
+function normTel(s) { const d = String(s || '').replace(/\D/g, ''); return d.length === 10 ? '+1' + d : d.length === 11 && d[0] === '1' ? '+' + d : ''; }
+function telAff(t) { const d = String(t || '').replace(/\D/g, '').slice(-10); return d.length === 10 ? d.slice(0, 3) + ' ' + d.slice(3, 6) + '-' + d.slice(6) : ''; }
+function startV125() {
+  if (!me || isOwner() || !delivers() || telSub) return;
+  telSub = onSnapshot(doc(db, 'telLivreurs', myMid()), (s) => { const d = s.exists() ? s.data() : {}; TEL.tel = d.tel || ''; TEL.soir = d.soir || null; TEL.ok = true; telDraw(); }, () => {});
+  stops.push(() => { if (telSub) telSub(); telSub = null; });
+  setInterval(telDraw, 5000);
+}
+function telAsk() { return TEL.edit || (appelsOk() && TEL.ok && !!mySoiree && TEL.soir !== mySoiree.id && !myCmds.some((c) => c.statut === 'ici')); }
+function telDraw() {
+  let ov = $('telOv');
+  if (!telAsk() || $('ajOv')) { if (ov) ov.remove(); return; }
+  const chg = TEL.chg || !TEL.tel, key = [TEL.tel, TEL.edit, TEL.busy, TEL.err, chg].join('|');
+  if (ov && ov.dataset.k === key) return;
+  if (!ov) { ov = document.createElement('div'); ov.id = 'telOv'; ov.style.cssText = 'position:fixed;inset:0;z-index:9400;background:rgba(0,0,0,.78);display:flex;align-items:center;justify-content:center;padding:14px'; document.body.appendChild(ov); }
+  ov.dataset.k = key;
+  let h = '<div style="background:#16161b;border:2px solid #22c55e;border-radius:18px;padding:16px;width:100%;max-width:420px">' +
+    '<div style="font-size:19px;font-weight:900">📱 ' + (TEL.edit ? 'Mon numéro' : 'Ton numéro ce soir') + '</div>' +
+    '<div style="font-size:13px;color:#a1a1aa;margin:4px 0 12px">Les clients t’appellent par le 438. Ils ne voient jamais ce numéro.</div>';
+  if (!chg) h += '<div style="background:#0f0f12;border:1px solid #3f3f46;border-radius:10px;padding:12px;font-size:20px;font-weight:800;text-align:center">' + esc(telAff(TEL.tel)) + '</div>' +
+    '<button class="btn lvBig" data-tl="oui" style="margin-top:10px"' + (TEL.busy ? ' disabled' : '') + '>' + (TEL.busy ? '…' : '✅ Oui, c’est lui') + '</button>' +
+    '<button class="btn lvBig lvGrey" data-tl="chg" style="margin-top:8px">✏️ J’ai un autre numéro</button>';
+  else h += '<input id="telIn" type="tel" inputmode="tel" placeholder="514 555-1234" value="' + esc(TEL.val) + '" style="font-size:20px;text-align:center">' +
+    '<div class="err" style="min-height:18px">' + esc(TEL.err) + '</div>' +
+    '<button class="btn lvBig" data-tl="save"' + (TEL.busy ? ' disabled' : '') + '>' + (TEL.busy ? '…' : '💾 Enregistrer') + '</button>' +
+    (TEL.tel ? '<button class="btn lvBig lvGrey" data-tl="ann" style="margin-top:8px">↩️ Garder le ' + esc(telAff(TEL.tel)) + '</button>' : '');
+  if (TEL.edit) h += '<button class="linkbtn" data-tl="x" style="display:block;margin:10px auto 0">Fermer</button>';
+  ov.innerHTML = h + '</div>';
+  const inp = $('telIn'); if (inp) inp.oninput = (e) => { TEL.val = e.target.value; };
+  ov.querySelectorAll('[data-tl]').forEach((b) => { b.onclick = () => telAct(b.dataset.tl); });
+}
+async function telAct(k) {
+  if (k === 'chg') { TEL.chg = true; TEL.val = ''; TEL.err = ''; return telDraw(); }
+  if (k === 'ann') { TEL.chg = false; TEL.err = ''; return telDraw(); }
+  if (k === 'x') { TEL.edit = false; TEL.chg = false; TEL.err = ''; return telDraw(); }
+  const tel = k === 'oui' ? TEL.tel : normTel(TEL.val);
+  if (!tel) { TEL.err = 'Écris un numéro à 10 chiffres.'; return telDraw(); }
+  TEL.busy = true; TEL.err = ''; telDraw();
+  try { await setDoc(doc(db, 'telLivreurs', myMid()), { tel, soir: mySoiree ? mySoiree.id : null, le: serverTimestamp() }); TEL.chg = false; TEL.edit = false; }
+  catch (e) { TEL.err = msg(e); }
+  TEL.busy = false; telDraw();
+}
+function apBtn(c) { // 📞 seulement une fois arrivé chez le client
+  if (!appelsOk() || c.statut !== 'ici' || !TEL.tel) return '';
+  return '<button class="btn lvBig" data-ap="go" style="margin-top:8px;background:#166534;color:#fff;border:1px solid #22c55e">📞 Appeler le client</button>' +
+    '<div class="small" style="text-align:center;margin-top:4px">Le client voit seulement le 438. Jamais ton numéro.</div>';
+}
+async function apGo(c) {
+  if (TEL.ap && TEL.ap.etat === 'envoi') return;
+  TEL.ap = { etat: 'envoi' }; apDraw();
+  try {
+    const t = await auth.currentUser.getIdToken();
+    const r = await fetch(NOTIFIER, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + t }, body: JSON.stringify({ type: 'appel', cid: c.id }) });
+    const j = await r.json().catch(() => ({}));
+    TEL.ap = j.ok ? { etat: 'ok' } : { etat: 'err', txt: j.raison || ('Erreur ' + r.status) };
+  } catch (e) { TEL.ap = { etat: 'err', txt: 'Pas de connexion. Réessaie.' }; }
+  apDraw();
+  if (TEL.ap.etat === 'ok') setTimeout(() => { if (TEL.ap && TEL.ap.etat === 'ok') { TEL.ap = null; apDraw(); } }, 40000);
+}
+function apDraw() {
+  let ov = $('apOv'); const a = TEL.ap;
+  if (!a) { if (ov) ov.remove(); return; }
+  if (!ov) { ov = document.createElement('div'); ov.id = 'apOv'; ov.style.cssText = 'position:fixed;inset:0;z-index:9300;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;padding:14px'; document.body.appendChild(ov); }
+  const s = (n, t, on) => '<div style="display:flex;gap:8px;align-items:center;font-size:14px;background:#0f0f12;border-radius:10px;padding:10px;margin-top:8px;opacity:' + (on ? 1 : 0.45) + '"><b style="color:#86efac">' + n + '.</b> ' + t + '</div>';
+  ov.innerHTML = '<div style="background:#16161b;border:2px solid ' + (a.etat === 'err' ? '#ef4444' : '#22c55e') + ';border-radius:18px;padding:16px;width:100%;max-width:420px;text-align:center">' +
+    '<div style="font-size:38px">📞</div><div style="font-size:20px;font-weight:900;margin:4px 0">' + (a.etat === 'envoi' ? 'Un instant…' : a.etat === 'ok' ? 'On t’appelle' : 'Appel impossible') + '</div>' +
+    (a.etat === 'err' ? '<div style="color:#fca5a5;margin:8px 0">' + esc(a.txt) + '</div>' : '<div style="text-align:left">' + s(1, 'Ton téléphone sonne (le 438). Réponds.', true) + s(2, 'On appelle le client pour toi.', false) + s(3, 'Vous parlez. Personne ne voit le numéro de l’autre.', false) + '</div>') +
+    '<button class="btn lvBig lvGrey" data-apx="1" style="margin-top:12px">Fermer</button></div>';
+  ov.querySelector('[data-apx]').onclick = () => { TEL.ap = null; apDraw(); };
+}
 function startV123() {
   if (!me || isOwner()) return;
   stops.push(onSnapshot(query(collection(db, 'ajustements'), where('mid', '==', me.mid), where('statut', '==', 'attente')), (qs) => {
@@ -5623,7 +5703,7 @@ function ajDraw() {
   if (!ov) { ov = document.createElement('div'); ov.id = 'ajOv'; ov.style.cssText = 'position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,.78);display:flex;align-items:center;justify-content:center;padding:14px'; document.body.appendChild(ov); }
   ov.dataset.k = key;
   const info = a.type === 'info', col = info ? '#3b82f6' : '#f59e0b';
-  const lignes = (a.lignes || []).map((l) => '<div style="display:flex;justify-content:space-between;gap:8px"><span>' + esc(l.g || '') + '</span><b style="color:' + (l.v ? '#86efac' : '#d4d4d8') + ';text-align:right">' + esc(l.d || '') + '</b></div>').join('');
+  const lignes = (a.lignes || []).map((l) => '<div style="display:flex;justify-content:space-between;gap:8px"><span style="white-space:nowrap">' + esc(l.g || '') + '</span><b style="color:' + (l.v ? '#86efac' : '#d4d4d8') + ';text-align:right">' + esc(l.d || '') + '</b></div>').join('');
   let h = '<div style="background:#16161b;border:2px solid ' + col + ';border-radius:18px;padding:16px;width:100%;max-width:420px;max-height:92vh;overflow:auto">' +
     '<div style="text-align:center;font-size:36px">' + (info ? 'ℹ️' : '📋') + '</div>' +
     '<div style="text-align:center;font-size:19px;font-weight:900;margin:4px 0 2px">' + esc(a.titre || 'Correction') + '</div>' +
@@ -5636,7 +5716,7 @@ function ajDraw() {
   else if (!AJ.mode) h += '<div style="text-align:center;font-size:16px;font-weight:800;margin:14px 0 8px">Tu as compris ?</div>' +
     '<button class="btn lvBig" data-aj="ok" style="margin-bottom:8px"' + (AJ.busy ? ' disabled' : '') + '>' + (AJ.busy ? '…' : '✅ J’ai compris, j’accepte') + '</button>' +
     '<button class="btn lvBig lvGrey" data-aj="m|pascompris" style="margin-bottom:8px">❓ Je comprends pas, expliquez-moi</button>' +
-    '<button class="linkbtn" data-aj="m|refus" style="display:block;margin:6px auto;color:#fca5a5">Je ne suis pas d’accord</button>';
+    (a.boutons === 2 ? '' : '<button class="linkbtn" data-aj="m|refus" style="display:block;margin:6px auto;color:#fca5a5">Je ne suis pas d’accord</button>');
   else h += '<div style="font-size:15px;font-weight:800;margin:14px 0 6px">' + (AJ.mode === 'refus' ? 'Pourquoi tu n’es pas d’accord ? (obligatoire)' : 'Qu’est-ce que tu ne comprends pas ? (facultatif)') + '</div>' +
     '<textarea id="ajTxt" maxlength="300" rows="3" style="width:100%;box-sizing:border-box;border-radius:10px;background:#0b0b0d;color:#f4f4f5;border:1px solid #3f3f46;padding:8px;font-size:15px">' + esc(AJ.txt) + '</textarea>' +
     '<button class="btn lvBig ok" data-aj="' + AJ.mode + '" style="margin-top:8px"' + (AJ.busy ? ' disabled' : '') + '>' + (AJ.busy ? '…' : 'Envoyer à ' + esc(a.parNom || OWNER)) + '</button>' +
@@ -5916,7 +5996,7 @@ async function siteCreate() {
     if ((await getDoc(doc(db, 'siteCmds', p.cmd))).exists()) throw new Error('La commande ' + p.cmd + ' existe déjà. Rien n’a été créé.');
     if (p.ref) { const used = await refCheck(p.ref); if (used) throw new Error(used); }
     const ref = doc(collection(db, 'commandes')), code = newCode(), cash = p.mode === 'cash';
-    const data = { test: false, source: 'site', siteCmd: p.cmd, siteTot: p.tot, suivi: code, client: p.client || 'Client', tel: p.tel, adresse: SITE.hit.l1 + ', ' + SITE.hit.l2, L: p.L, XL: p.XL, frais: 0, note: p.note,
+    const data = { test: false, source: 'site', siteCmd: p.cmd, siteTot: p.tot, suivi: code, client: p.client || 'Client', tel: '', adresse: SITE.hit.l1 + ', ' + SITE.hit.l2, L: p.L, XL: p.XL, frais: 0, note: p.note,
       encaisser: cash ? p.tot : 0, paye: !cash, bloque: false, statut: 'attente', livreur: null, retard: 0, creeLe: serverTimestamp(), creePar: myMid(), paieMode: p.mode };
     if (!cash) Object.assign(data, { confirmePar: myMid(), confirmeNom: me.nom || OWNER, confirmeLe: serverTimestamp() }, p.mode === 'cry' ? { crypto: 'ETH' } : {}, p.carte ? { carte: true } : {}, p.ref ? { emtRef: p.ref } : {});
     if (SITE.hit.lat != null) { data.lat = SITE.hit.lat; data.lon = SITE.hit.lon; }
@@ -5924,7 +6004,7 @@ async function siteCreate() {
     b.set(ref, data);
     b.set(doc(db, 'siteCmds', p.cmd), { cid: ref.id, suivi: code, le: serverTimestamp() });
     b.set(doc(db, 'suivi', code), { actif: true, statut: 'attente', eta: null, luid: null, prenom: prenom(data.client), source: 'site', le: serverTimestamp() });
-    b.set(doc(db, 'cmdPrive', ref.id), { actif: true, total: p.tot, mode: p.mode, cash: cash ? p.tot : 0, interac: cash ? 0 : p.tot, recu: true, prixL: cfg.prixL, prixXL: cfg.prixXL, source: 'site', le: serverTimestamp(), ...(p.carte ? { carte: true } : {}) });
+    b.set(doc(db, 'cmdPrive', ref.id), { actif: true, total: p.tot, mode: p.mode, cash: cash ? p.tot : 0, interac: cash ? 0 : p.tot, recu: true, prixL: cfg.prixL, prixXL: cfg.prixXL, source: 'site', tel: p.tel || '', telN: normTel(p.tel), le: serverTimestamp(), ...(p.carte ? { carte: true } : {}) });
     if (p.ref) refSet(b, p.ref, Object.assign({ id: ref.id }, data));
     await b.commit();
     const cmd = p.cmd; Object.assign(SITE, { txt: '', p: null, hit: null, sugs: [], busy: false, ok: 'Commande ' + esc(cmd) + ' créée. Elle est dans En direct, à assigner à Alpha.' }); drawSite();
@@ -6116,12 +6196,14 @@ function siteChatBlock(c, dp) {
   if (!c.suivi || c.type || (c.source === 'site' && !siteOn())) return ''; // v113 : chat aussi pour les commandes de Gotham
   const nCl = chatFor === c.suivi ? chatMsgs.filter((m) => m.de === 'client').length : 0, unread = SC.open ? 0 : Math.max(0, nCl - (SC.seen[c.id] || 0));
   let h = '<button class="btn lvBig lvGrey" data-sc="tog" style="margin-top:8px">💬 Client' + (unread ? ' <span style="background:#ef4444;color:#fff;border-radius:999px;padding:0 7px;font-size:13px">' + unread + '</span>' : '') + (SC.open ? ' ▴' : '') + '</button>';
+  h += apBtn(c); // v125
   if (SC.open) h += chatHtml(c);
   if (c.source === 'site' && c.statut === 'ici' && !dp && !c.bloque && dueOf(c) === 0) h += '<label class="btn lvBig" style="margin-top:8px;display:block;text-align:center;background:#2563eb;color:#fff">' + (SC.busy ? '…' : '📦 Laissé à la porte (client absent)') + '<input type="file" id="scPorte" accept="image/*" capture="environment" class="hide"></label><div class="small" style="text-align:center">Photo obligatoire · seulement quand c’est déjà payé</div>' + (SC.err ? '<div class="err" style="text-align:center">' + esc(SC.err) + '</div>' : '');
   return h;
 }
 function siteChatBind(c, s) {
   if (!c.suivi || c.type) return;
+  document.querySelectorAll('#soiree [data-ap]').forEach((b) => { b.onclick = () => apGo(c); }); // v125
   document.querySelectorAll('#soiree [data-sc]').forEach((b) => { b.onclick = () => { SC.open = !SC.open; SC.vu0 = SC.open ? (SC.seen[c.id] || 0) : null; SC.atBot = true; SC.lastN = 0; if (chatFor === c.suivi) SC.seen[c.id] = chatMsgs.filter((m) => m.de === 'client').length; renderSoiree(); }; });
   if (SC.open) {
     bindChat(); vocBind(() => { try { renderSoiree(); } catch (e) {} });
