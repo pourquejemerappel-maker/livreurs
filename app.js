@@ -3990,7 +3990,9 @@ function openDmWith(mid) {
 // pas de paie, et elle ne compte dans aucun total (résumés, bulle 💰, historique). Elle reste visible en gris dans
 // l'historique, puis le propriétaire ou MOUSSE l'efface toute seule 15 minutes après (commande + montants + lien client).
 const isTestName = (n) => /^test$/i.test(String(n || '').trim()) || (String(n || '').match(/(^|[^\p{L}\p{N}])test\d*(?![\p{L}])/giu) || []).length >= 2; // v51 : « test » tout seul, ou le mot « test » écrit 2 fois
-function testTag(c) { return (c && c.source === 'site' ? '<div style="display:inline-block;margin:4px 4px 4px 0;padding:3px 10px;border-radius:999px;background:#1e3a8a;color:#bfdbfe;font-size:13px;font-weight:700">🌐 SITE ' + esc(c.siteCmd || '') + '</div>' : '') + (c && c.test ? '<div style="display:inline-block;margin:4px 0;padding:3px 10px;border-radius:999px;background:#3a2a05;color:#fcd34d;font-size:13px;font-weight:700">🧪 TEST — ne compte pas</div>' : ''); }
+// v128 : username Snapchat du client (commandes du site). Gardé dans cmdPrive : le livreur ne l’a jamais (prive est vide chez lui).
+function snapTag(c) { const sn = c && ((prive[c.id] || (hs.prv && hs.prv[c.id]) || {}).snap); return sn ? '<div style="display:inline-block;margin:4px 4px 4px 0;padding:3px 10px;border-radius:999px;background:#facc15;color:#111;font-size:13px;font-weight:800">👻 ' + esc(sn) + '</div>' : ''; }
+function testTag(c) { return (c && c.source === 'site' ? '<div style="display:inline-block;margin:4px 4px 4px 0;padding:3px 10px;border-radius:999px;background:#1e3a8a;color:#bfdbfe;font-size:13px;font-weight:700">🌐 SITE ' + esc(c.siteCmd || '') + '</div>' + snapTag(c) : '') + (c && c.test ? '<div style="display:inline-block;margin:4px 0;padding:3px 10px;border-radius:999px;background:#3a2a05;color:#fcd34d;font-size:13px;font-weight:700">🧪 TEST — ne compte pas</div>' : ''); }
 let testSweepOn = false;
 async function sweepTests() {
   if (!me || !(isOwner() || me.role === 'complet')) return;
@@ -4949,7 +4951,7 @@ async function detteSweep() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 127;
+const APP_V = 128;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
