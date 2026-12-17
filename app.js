@@ -1417,11 +1417,11 @@ async function qAct(a, id) {
     if (a === 'paid') {
       if (needCoin(c) && !cry.ok) { cry.id = id; cry.kind = 'paid'; cry.coin = null; cry.autre = ''; cry.err = ''; return fx.id === id ? renderFocus() : openFocus(id); }
       const pm = (prive[id] && prive[id].mode) || c.paieMode || 'int', needR = !needCoin(c) && emtIn(pm === 'mixc' ? 'x' : pm);
-      if (needR && !er.ok) { er.id = id; er.kind = 'paid'; er.txt = ''; er.err = ''; return fx.id === id ? renderFocus() : openFocus(id); }
-      const coin = cry.ok || ''; cry.ok = null; cry.id = null; const R = needR ? er.ok : ''; er.ok = null; er.id = null;
+      if (needR && !er.ok) { er.id = id; er.kind = 'paid'; er.txt = ''; er.err = ''; delete RX.erTxt; return fx.id === id ? renderFocus() : openFocus(id); }
+      const coin = cry.ok || ''; cry.ok = null; cry.id = null; const R = needR ? er.ok : '', R2 = needR ? (er.rx || []) : []; er.ok = null; er.id = null; er.rx = null; delete RX.erTxt;
       const b = writeBatch(db);
-      b.update(doc(db, 'commandes', id), Object.assign({ bloque: false, paye: !(c.encaisser > 0), confirmePar: myMid(), confirmeNom: me.nom || OWNER, confirmeLe: serverTimestamp() }, coin ? { crypto: coin, paieMode: c.paieMode === 'mixc' ? 'mixc' : 'cry' } : {}, R ? { emtRef: R } : {}));
-      if (R) refSet(b, R, c);
+      b.update(doc(db, 'commandes', id), Object.assign({ bloque: false, paye: !(c.encaisser > 0), confirmePar: myMid(), confirmeNom: me.nom || OWNER, confirmeLe: serverTimestamp() }, coin ? { crypto: coin, paieMode: c.paieMode === 'mixc' ? 'mixc' : 'cry' } : {}, R ? Object.assign({ emtRef: R }, rxObj(R2)) : {}));
+      if (R) { refSet(b, R, c); rxSet(b, R2, c); }
       b.update(doc(db, 'cmdPrive', id), Object.assign({ recu: true }, coin ? { crypto: coin } : {}));
       await b.commit();
       if (c.type === 'uber' && c.livreur) notifyMsg(c.livreur, '✓ Paiement reçu pour ' + c.client + ' — tu peux commander le Uber');
@@ -2729,7 +2729,7 @@ async function dtvPay(x) {
   const o = { regleMode: f.mode, reglePar: myMid(), regleParNom: me.nom || OWNER, regleLe: serverTimestamp() };
   if (f.mode === 'cash') { if (!f.who) { dtv.err = 'Choisis qui a le cash.'; return dtvDraw(); } o.regleCash = f.who; }
   else if (f.mode === 'pad') { const R = normRef(($('dtvRef') && $('dtvRef').value) || f.ref || ''); if (!isPad(R) || R.length < 6) { dtv.err = 'Écris PAD suivi d’au moins 3 chiffres ou lettres (ex. PAD123).'; return dtvDraw(); } o.regleRef = R; }
-  else if (f.mode === 'int') { const R = normRef(($('dtvRef') && $('dtvRef').value) || f.ref || ''); if (isPad(R)) { dtv.err = 'C’est un PAD : choisis « 🧾 PAD ».'; return dtvDraw(); } const bad = await refCheck(R); if (bad) { dtv.err = bad; return dtvDraw(); } o.regleRef = R; }
+  else if (f.mode === 'int') { const R = normRef(($('dtvRef') && $('dtvRef').value) || f.ref || ''); if (isPad(R)) { dtv.err = 'C’est un PAD : choisis « 🧾 PAD ».'; return dtvDraw(); } const bad = await refCheck(R); if (bad) { dtv.err = bad; return dtvDraw(); } const rx = await rxPrep('dtvRef', R); if (rx.bad) { dtv.err = rx.bad; return dtvDraw(); } o.regleRef = R; if (rx.list.length) o.regleRefs2 = rx.list; delete RX.dtvRef; }
   const att = f.mode === 'pad' && !isOwner(); // v102 : seul le PAD de MOUSSE attend Wayne
   o.statut = att ? 'payee_att' : 'reglee'; if (!att) o.approuveLe = serverTimestamp();
   dtv.busy = true; dtvDraw();
@@ -3001,10 +3001,10 @@ async function paieOk(c, ok) {
   const tot = (prive[c.id] && prive[c.id].total) || ((c.L || 0) * cfg.prixL + (c.XL || 0) * cfg.prixXL + dkTot(c) + (c.frais || 0));
   const cash = dp.mode === 'cash' ? tot : (dp.mode === 'mix' || dp.mode === 'mixc') ? Math.min(tot, dp.cash) : 0;
   const coin = (dp.mode === 'cry' || dp.mode === 'mixc') ? (cry.ok || '') : ''; cry.ok = null;
-  const R = emtIn(dp.mode) ? (er.ok || '') : ''; er.ok = null;
+  const R = emtIn(dp.mode) ? (er.ok || '') : '', R2 = emtIn(dp.mode) ? (er.rx || []) : []; er.ok = null; er.rx = null; delete RX.erTxt;
   if (emtIn(dp.mode) && !R) throw new Error('Numéro de référence de l’EMT manquant.');
-  b.update(doc(db, 'commandes', c.id), Object.assign({ demandePaie: null, bloque: false, encaisser: cash, paye: cash === 0, paieMode: dp.mode, confirmePar: myMid(), confirmeNom: me.nom || OWNER, confirmeLe: serverTimestamp() }, coin ? { crypto: coin } : {}, R ? { emtRef: R } : {}));
-  if (R) refSet(b, R, c);
+  b.update(doc(db, 'commandes', c.id), Object.assign({ demandePaie: null, bloque: false, encaisser: cash, paye: cash === 0, paieMode: dp.mode, confirmePar: myMid(), confirmeNom: me.nom || OWNER, confirmeLe: serverTimestamp() }, coin ? { crypto: coin } : {}, R ? Object.assign({ emtRef: R }, rxObj(R2)) : {}));
+  if (R) { refSet(b, R, c); rxSet(b, R2, c); }
   b.set(doc(db, 'cmdPrive', c.id), Object.assign({ mode: dp.mode, cash, interac: tot - cash, recu: true }, coin ? { crypto: coin } : {}), { merge: true });
   await b.commit();
   notifyMsg(c.livreur, dp.emt != null || dp.cry != null ? '✅ ' + (dp.cry ? 'Crypto' : 'EMT') + ' de ' + c.client + ' reçu — tu peux donner' : '✓ Paiement confirmé pour ' + c.client + (cash ? ' : encaisse ' + cash + ' $ cash' : ' : déjà payé'));
@@ -3037,8 +3037,9 @@ async function focusAct(c, a) {
   if (a === 'cryX') { cry.id = null; return renderFocus(); }
   if (a === 'erX') { er.id = null; er.err = ''; return renderFocus(); }
   if (a === 'erGo') { const R = normRef(($('erTxt') && $('erTxt').value) || er.txt); er.txt = R; const bad = await refCheck(R); if (bad) { er.err = bad; return renderFocus(); }
+    const rx = await rxPrep('erTxt', R); if (rx.bad) { er.err = rx.bad; return renderFocus(); } er.rx = rx.list; // v127
     er.ok = R; er.err = ''; const kind = er.kind; try { if (kind === 'dpOk') await paieOk(c, true); else await qAct('paid', c.id); } catch (e) { er.ok = null; er.err = msg(e); return renderFocus(); } er.id = null; return renderFocus(); }
-  if (a === 'dpOk' && c.demandePaie && emtIn(c.demandePaie.mode) && !er.ok) { er.id = c.id; er.kind = 'dpOk'; er.txt = ''; er.err = ''; return renderFocus(); }
+  if (a === 'dpOk' && c.demandePaie && emtIn(c.demandePaie.mode) && !er.ok) { er.id = c.id; er.kind = 'dpOk'; er.txt = ''; er.err = ''; delete RX.erTxt; return renderFocus(); }
   if (a === 'cryGo') { const k = coinOf(cry.coin, cry.autre); if (!k) { cry.err = 'Choisis la crypto (BTC, ETH…).'; return renderFocus(); }
     cry.ok = k; const kind = cry.kind; try { if (kind === 'dpOk') await paieOk(c, true); else await qAct('paid', c.id); } catch (e) { cry.ok = null; if ($('fxErr')) $('fxErr').textContent = msg(e); } cry.id = null; return renderFocus(); }
   if (a === 'dpNo' && c.demandePaie) { try { await writeBatch(db).update(doc(db, 'commandes', c.id), { demandePaie: Object.assign({}, c.demandePaie, { pasRecu: Date.now() }) }).commit(); } catch (e) { if ($('fxErr')) $('fxErr').textContent = msg(e); } return renderFocus(); }
@@ -4267,14 +4268,14 @@ async function lpAct(c, a) {
   const coin = needC && recu ? coinOf(lp.coin, lp.autre) : '';
   if (needC && recu && !coin) { lp.err = 'Choisis la crypto (BTC, ETH…).'; return renderFocus(); }
   const R = recu && emtIn(mode) ? normRef(($('lpRef') && $('lpRef').value) || lp.ref) : '';
-  if (recu && emtIn(mode)) { const bad = await refCheck(R); if (bad) { lp.err = bad; return renderFocus(); } }
+  let R2 = []; if (recu && emtIn(mode)) { const bad = await refCheck(R); if (bad) { lp.err = bad; return renderFocus(); } const rx = await rxPrep('lpRef', R); if (rx.bad) { lp.err = rx.bad; return renderFocus(); } R2 = rx.list; } // v127
   if ((mode === 'mix' || mode === 'mixc') && !(cashPart > 0 && cashPart < tot)) { lp.err = 'Écris la partie cash (entre 1 et ' + (tot - 1) + ' $).'; return renderFocus(); }
   const enc = mode === 'cash' ? tot : mode === 'mix' || mode === 'mixc' ? cashPart : 0;
   try {
     const b = writeBatch(db);
     b.update(doc(db, 'commandes', c.id), Object.assign({ paieMode: mode, encaisser: enc, bloque: !recu, paye: recu && enc === 0, demandePaie: null, crypto: coin || null,
-      paieModPar: myMid(), paieModNom: me.nom || OWNER, paieModLe: serverTimestamp() }, recu && mode !== 'cash' ? { confirmePar: myMid(), confirmeNom: me.nom || OWNER, confirmeLe: serverTimestamp() } : {}, R ? { emtRef: R } : {}));
-    if (R) refSet(b, R, c);
+      paieModPar: myMid(), paieModNom: me.nom || OWNER, paieModLe: serverTimestamp() }, recu && mode !== 'cash' ? { confirmePar: myMid(), confirmeNom: me.nom || OWNER, confirmeLe: serverTimestamp() } : {}, R ? Object.assign({ emtRef: R }, rxObj(R2)) : {}));
+    if (R) { refSet(b, R, c); rxSet(b, R2, c); } delete RX.lpRef;
     b.set(doc(db, 'cmdPrive', c.id), { total: tot, mode, cash: enc, interac: mode === 'int' ? tot : mode === 'mix' ? tot - cashPart : 0, cryPart: mode === 'cry' ? tot : mode === 'mixc' ? tot - cashPart : 0, recu, crypto: coin || null }, { merge: true });
     await b.commit();
     if (c.livreur) notifyMsg(c.livreur, '💳 Paiement changé pour ' + c.client + ' : ' + (mode === 'cash' ? 'encaisse ' + tot + ' $ cash' : enc ? 'encaisse ' + enc + ' $ cash, le reste ' + (recu ? 'est déjà payé' : 'attend le dispatch') : recu ? 'déjà payé, rien à encaisser' : 'pas encore payé, attends le dispatch'));
@@ -4470,15 +4471,36 @@ async function refCheck(R) {
   if (isPad(R)) return isOwner() || me.role === 'complet' ? '' : '🧾 « PAD » (terminal) : réservé à MOUSSE et ' + OWNER + '.';
   try { const s = await getDoc(doc(db, 'emtRefs', R)); if (s.exists()) { const d = s.data(), t = tsMs(d.le);
     // v96 : la référence d'une commande annulée (ou qui ne porte plus ce numéro) peut resservir.
-    let libre = false; try { const cs = d.cmd ? await getDoc(doc(db, 'commandes', d.cmd)) : null; libre = !!cs && cs.exists() && (cs.data().statut === 'annulee' || (!!cs.data().emtRef && cs.data().emtRef !== R)); } catch (e) {}
+    let libre = false; try { const cs = d.cmd ? await getDoc(doc(db, 'commandes', d.cmd)) : null; libre = !!cs && cs.exists() && (cs.data().statut === 'annulee' || (!!cs.data().emtRef && cs.data().emtRef !== R && !(cs.data().emtRefs2 || []).includes(R))); } catch (e) {}
     if (!libre)
     return '⛔ Ce numéro est déjà utilisé : ' + (d.client || '?') + (d.livreurNom ? ' · ' + d.livreurNom : '') + (t ? ' · ' + new Date(t).toLocaleDateString('fr-CA', { weekday: 'short', day: 'numeric', month: 'short' }) + ' ' + hm(t) : '') + (d.parNom ? ' (confirmé par ' + d.parNom + ')' : '') + '. Vérifie : c’est sûrement un autre EMT.'; } } catch (e) {}
   return '';
 }
 const isPad = (r) => /^PAD/i.test(String(r || ''));
+
+// v127 : « ＋ Une autre référence » partout où on écrit un n° d'EMT (plusieurs EMT pour une même commande).
+// Les cases en plus sont gardées dans RX[id] (elles survivent aux rafraîchissements) ; la 1re case reste celle d'avant.
+const RX = {};
+function rxRow(id, k, v) { return '<div class="crow" data-rxr="' + id + '|' + k + '" style="margin:4px 0"><input id="' + id + 'x' + k + '" data-rxi="' + id + '|' + k + '" value="' + esc(v || '') + '" placeholder="Ex. CA7K2QM9XP" autocapitalize="characters" autocomplete="off" spellcheck="false" style="font-family:ui-monospace,Menlo,monospace;letter-spacing:.03em"><button class="btn sm ghost" type="button" data-paste="' + id + 'x' + k + '" style="width:auto">📋</button><button class="btn sm ghost" type="button" data-rxdel="' + id + '|' + k + '" style="width:auto;color:#f87171">✕</button></div>'; }
+function rxRows(id) { return (RX[id] || []).map((v, k) => (v == null ? '' : rxRow(id, k, v))).join('') + '<button class="btn ghost sm" type="button" data-rxadd="' + id + '" style="border-style:dashed;margin-top:4px">＋ Une autre référence</button>'; }
+async function rxPrep(id, R) { // les n° en plus : nettoyés, sans doublon, vérifiés un par un
+  const list = [...new Set((RX[id] || []).filter((v) => v != null).map((v) => normRef(v || '')).filter((x) => x && x !== R))];
+  for (const x of list) { if (isPad(x)) return { bad: 'Une référence en plus ne peut pas être un PAD.', list: [] }; const bad = await refCheck(x); if (bad) return { bad: 'Réf. ' + x + ' : ' + bad.replace(/^⛔\s*/, ''), list: [] }; }
+  return { bad: '', list };
+}
+const rxObj = (list) => (list && list.length ? { emtRefs2: list } : {});
+function rxSet(b, list, c) { (list || []).forEach((x) => refSet(b, x, c)); }
+document.addEventListener('input', (e) => { const k = e.target && e.target.dataset && e.target.dataset.rxi; if (!k) return; const [id, i] = k.split('|'); (RX[id] = RX[id] || [])[Number(i)] = e.target.value; });
+document.addEventListener('click', (e) => {
+  const a = e.target.closest && e.target.closest('[data-rxadd],[data-rxdel]'); if (!a) return;
+  e.preventDefault(); e.stopPropagation();
+  if (a.dataset.rxadd) { const id = a.dataset.rxadd, L = (RX[id] = RX[id] || []); L.push(''); const k = L.length - 1;
+    const t = document.createElement('div'); t.innerHTML = rxRow(id, k, ''); a.parentNode.insertBefore(t.firstChild, a); const inp = document.getElementById(id + 'x' + k); if (inp) inp.focus(); return; }
+  const [id, i] = a.dataset.rxdel.split('|'); if (RX[id]) RX[id][Number(i)] = null; const row = a.closest('[data-rxr]'); if (row) row.remove();
+}, true);
 const refsOf = (c) => [c.emtRef].concat(c.emtRefs2 || []).filter(Boolean).join(' + ');
 function refSet(b, R, c) { if (isPad(R)) return; b.set(doc(db, 'emtRefs', R), { cmd: c.id, client: String(c.client || 'Client').slice(0, 60), livreur: c.livreur || '', livreurNom: String(c.livreurNom || '').slice(0, 60), par: myMid(), parNom: String(me.nom || OWNER).slice(0, 60), le: serverTimestamp() }); }
-function refInput(id, val, extra) { return '<div class="small" style="margin-top:6px"><b style="color:var(--text)">N° de référence de l’EMT</b> (obligatoire)</div><div class="crow" style="margin:4px 0"><input id="' + id + '" ' + (extra || '') + ' value="' + esc(val || '') + '" placeholder="Ex. CA7K2QM9XP" autocapitalize="characters" autocomplete="off" spellcheck="false" style="font-family:ui-monospace,Menlo,monospace;letter-spacing:.03em"><button class="btn sm ghost" type="button" data-paste="' + id + '" style="width:auto;white-space:nowrap">📋 Coller</button></div><div class="small">Dans le courriel de l’EMT : copie le numéro de référence.</div>'; }
+function refInput(id, val, extra) { return '<div class="small" style="margin-top:6px"><b style="color:var(--text)">N° de référence de l’EMT</b> (obligatoire)</div><div class="crow" style="margin:4px 0"><input id="' + id + '" ' + (extra || '') + ' value="' + esc(val || '') + '" placeholder="Ex. CA7K2QM9XP" autocapitalize="characters" autocomplete="off" spellcheck="false" style="font-family:ui-monospace,Menlo,monospace;letter-spacing:.03em"><button class="btn sm ghost" type="button" data-paste="' + id + '" style="width:auto;white-space:nowrap">📋 Coller</button></div>' + rxRows(id) + '<div class="small">Dans le courriel de l’EMT : copie le numéro de référence.</div>'; }
 document.addEventListener('click', async (e) => {
   const b = e.target.closest && e.target.closest('[data-paste]'); if (!b) return;
   e.preventDefault(); e.stopPropagation();
@@ -4670,7 +4692,7 @@ document.addEventListener('click', async (e) => {
   const U = !!me.uber, env = String(vt.env || '').trim();
   if (U && mode === 'mix') return fail('Pas de mélange : choisis Cash, EMT ou Crypto.');
   const Rv = U && mode === 'int' ? normRef(env) : '';
-  if (Rv) { const bad = await refCheck(Rv); if (bad) return fail(bad); } else if (U && mode === 'int') return fail('Colle le numéro de référence de l’EMT.');
+  let R2 = []; if (Rv) { const bad = await refCheck(Rv); if (bad) return fail(bad); const rx = await rxPrep('vtEnv', Rv); if (rx.bad) return fail(rx.bad); R2 = rx.list; } else if (U && mode === 'int') return fail('Colle le numéro de référence de l’EMT.'); // v127
   if (U && mode !== 'cash' && !vt.vu) return fail('Coche « J’ai vu ' + (mode === 'int' ? 'l’EMT' : 'la crypto') + ' rentrer ».');
   const enc = mode === 'cash' ? tot : mode === 'mix' ? cashPart : 0;
   const recu = mode === 'cash' ? (String(vt.recu).trim() === '' ? tot : Math.max(0, Math.round(Number(vt.recu) || 0))) : enc;
@@ -4679,9 +4701,9 @@ document.addEventListener('click', async (e) => {
     const ref = doc(collection(db, 'commandes')), b = writeBatch(db);
     b.set(ref, Object.assign({ client: client.slice(0, 60), adresse: '', L, XL, frais: 0, encaisser: enc, paieMode: mode, crypto: null, paye: enc === 0, bloque: false,
       livreur: me.mid, livreurNom: me.nom, statut: 'livree', livreeLe: serverTimestamp(), creeLe: serverTimestamp(), cashRecu: recu, soiree: s.id, vente: true, venteJour: dayKey(soirStart()),
-      nonRecu: mode !== 'cash' && !U }, U ? Object.assign({ type: vt.typ === 'pickup' ? 'pickup' : 'uber' }, Rv ? { emtRef: Rv } : {}, mode !== 'cash' ? { recuParLivreur: true } : {}) : {},
+      nonRecu: mode !== 'cash' && !U }, U ? Object.assign({ type: vt.typ === 'pickup' ? 'pickup' : 'uber' }, Rv ? Object.assign({ emtRef: Rv }, rxObj(R2)) : {}, mode !== 'cash' ? { recuParLivreur: true } : {}) : {},
       test ? { test: true } : paies[me.mid] != null ? { paie: paies[me.mid] } : {}));
-    if (Rv) refSet(b, Rv, { id: ref.id, client, livreur: me.mid, livreurNom: me.nom });
+    if (Rv) { const vc = { id: ref.id, client, livreur: me.mid, livreurNom: me.nom }; refSet(b, Rv, vc); rxSet(b, R2, vc); delete RX.vtEnv; }
     if (!test) {
       b.set(doc(db, 'stocks', me.mid), { L: increment(-L), XL: increment(-XL), cmd: ref.id }, { merge: true });
       b.update(doc(db, 'soirees', s.id), { livrees: increment(1) });
@@ -4927,7 +4949,7 @@ async function detteSweep() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 126;
+const APP_V = 127;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
@@ -5579,18 +5601,18 @@ async function v72DemOk(c) {
   const dig0 = Math.max(0, totNow(c, c.L || 0, c.XL || 0) - (Number(c.encaisser) || 0));
   const needRef = (mode === 'int' || mode === 'mix') && dig > 0 && !(c.emtRef && dig <= dig0 && (c.paieMode === 'int' || c.paieMode === 'mix'));
   let R = '';
-  if (needRef) { R = normRef(($('v72Ref' + c.id) && $('v72Ref' + c.id).value) || v72.refTxt[c.id] || ''); const bad = await refCheck(R); if (bad) throw new Error(bad); }
+  let R2 = []; if (needRef) { R = normRef(($('v72Ref' + c.id) && $('v72Ref' + c.id).value) || v72.refTxt[c.id] || ''); const bad = await refCheck(R); if (bad) throw new Error(bad); const rx = await rxPrep('v72Ref' + c.id, R); if (rx.bad) throw new Error(rx.bad); R2 = rx.list; } // v127
   const b = writeBatch(db), dL = (d.L || 0) - (c.L || 0), dXL = (d.XL || 0) - (c.XL || 0);
   b.update(doc(db, 'commandes', c.id), Object.assign({ L: d.L || 0, XL: d.XL || 0, paieMode: mode, encaisser: enc, cashRecu: cash, nonRecu: false, crypto: mode === 'cry' ? c.crypto || null : null,
     demStatut: 'ok', demRepPar: myMid(), demRepNom: me.nom || OWNER, demRepLe: serverTimestamp(),
     demAvant: { L: c.L || 0, XL: c.XL || 0, paieMode: c.paieMode || 'cash', cashRecu: Number(c.cashRecu) || 0, encaisser: Number(c.encaisser) || 0 } },
-    R ? { emtRef: R, confirmePar: myMid(), confirmeNom: me.nom || OWNER, confirmeLe: serverTimestamp() } : {}));
+    R ? Object.assign({ emtRef: R, confirmePar: myMid(), confirmeNom: me.nom || OWNER, confirmeLe: serverTimestamp() }, rxObj(R2)) : {}));
   b.set(doc(db, 'cmdPrive', c.id), { total: tot, mode, cash: enc, interac: mode === 'int' || mode === 'mix' ? dig : 0, cryPart: mode === 'cry' ? dig : 0, recu: true, next: null }, { merge: true });
   if (dL || dXL) {
     b.set(doc(db, 'stocks', c.livreur), { L: increment(-dL), XL: increment(-dXL) }, { merge: true });
     b.set(doc(collection(db, 'mouvements')), { de: c.livreur, vers: 'client', L: dL, XL: dXL, type: 'modif', cmd: c.id, par: myMid(), le: serverTimestamp() });
   }
-  if (R) refSet(b, R, c);
+  if (R) { refSet(b, R, c); rxSet(b, R2, c); delete RX['v72Ref' + c.id]; }
   await b.commit();
   delete v72.refTxt[c.id];
   notifyMsg(c.livreur, '✓ Ta demande pour ' + (c.client || '') + ' est approuvée par ' + (me.nom || OWNER) + '.');
@@ -6101,7 +6123,7 @@ async function xtVente(o) {
   const ref = o.xid ? doc(db, 'commandes', 'x' + o.xid) : doc(collection(db, 'commandes')), b = writeBatch(db);
   b.set(ref, Object.assign({ client: String(o.client || 'Client').slice(0, 60), adresse: '', L: o.L, XL: o.XL, frais: 0, encaisser: cash ? tot : 0, paieMode: o.mode, crypto: null, paye: !cash, bloque: false,
     livreur: me.mid, livreurNom: me.nom, statut: 'livree', livreeLe: serverTimestamp(), creeLe: serverTimestamp(), cashRecu: cash ? tot : 0, soiree: s.id, vente: true, venteJour: dayKey(soirStart()), nonRecu: false },
-    o.xid ? { extra: o.xid } : {}, o.emtRef ? { emtRef: o.emtRef } : {}, { extraDe: o.cid, paie: 0 })); // même livraison : pas de paye en plus
+    o.xid ? { extra: o.xid } : {}, o.emtRef ? { emtRef: o.emtRef } : {}, o.emtRefs2 && o.emtRefs2.length ? { emtRefs2: o.emtRefs2 } : {}, { extraDe: o.cid, paie: 0 })); // même livraison : pas de paye en plus
   b.set(doc(db, 'stocks', me.mid), { L: increment(-o.L), XL: increment(-o.XL), cmd: ref.id }, { merge: true });
   if (o.xid) b.update(doc(db, 'extras', o.xid), { statut: 'fait', venteId: ref.id });
   await b.commit();
@@ -6170,7 +6192,8 @@ function xtDraw() {
       const up = { statut: ok ? 'ok' : 'non', repPar: myMid(), repNom: me.nom || OWNER, repLe: serverTimestamp() }, b = writeBatch(db);
       if (ok && emt) {
         const R = normRef($('xtRef') ? $('xtRef').value : XT.refTxt); const bad = await refCheck(R); if (bad) throw new Error(bad);
-        up.emtRef = R; refSet(b, R, { id: 'x' + x.id, client: x.client, livreur: x.mid, livreurNom: x.nom });
+        const rx = await rxPrep('xtRef', R); if (rx.bad) throw new Error(rx.bad); // v127
+        up.emtRef = R; if (rx.list.length) up.emtRefs2 = rx.list; const xc = { id: 'x' + x.id, client: x.client, livreur: x.mid, livreurNom: x.nom }; refSet(b, R, xc); rxSet(b, rx.list, xc); delete RX.xtRef;
       }
       b.update(doc(db, 'extras', x.id), up); await b.commit();
     } catch (e) { XT.dErr = /permission/i.test(String(e && e.message)) ? 'Quelqu’un a déjà répondu.' : String(e && e.message || e).replace(/^⛔\s*/, ''); }
