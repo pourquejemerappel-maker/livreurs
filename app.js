@@ -1866,7 +1866,7 @@ function syncEtas() {
     if (!c.suivi || c.statut !== 'assignee') return;
     if (etaSent[c.id] && Math.abs(etaSent[c.id] - plan[i]) < 60000) return;
     etaSent[c.id] = plan[i];
-    writeBatch(db).update(doc(db, 'suivi', c.suivi), { eta: Math.round(plan[i]), statut: 'assignee' }).commit().catch(() => {});
+    writeBatch(db).update(doc(db, 'suivi', c.suivi), { eta: Math.round(plan[i]), statut: 'assignee' }).commit().then(() => { if (c.source === 'site' && siteOn()) notifySite(c.id); }).catch(() => {}); // v124 : le serveur renvoie l'heure au site si elle a bougé de 10 min ou plus
   });
 }
 let chatSub = null, chatFor = null, chatMsgs = [];
@@ -4920,7 +4920,7 @@ async function detteSweep() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 123;
+const APP_V = 124;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
