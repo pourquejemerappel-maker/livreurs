@@ -3158,8 +3158,13 @@ async function retDecide(r, ok) {
 // =====================================================================
 const hs = { day: null, week: false, text: null, rows: [], extra: '', busy: false };
 function dayStart(d) { const x = new Date(d); x.setHours(6, 0, 0, 0); return x; }
+// v126 : MOUSSE (dispatch complet) — une soirée à la fois, 14 jours en arrière au plus, pas de total après 7 jours. Wayne : inchangé.
+const hsLim = () => !!me && !isOwner() && me.role === 'complet';
+const hsMin = () => dayStart(new Date(soirStart().getTime() - 14 * 86400000));
+const hsVieux = (a) => hsLim() && soirStart().getTime() - a.getTime() > 7 * 86400000;
 function histoRange() {
   if (!hs.day) { const y = soirStart(); hs.day = new Date(y.getTime() - 86400000); }
+  if (hsLim()) { hs.week = false; const mn = hsMin(); if (dayStart(hs.day) < mn) hs.day = new Date(mn.getTime() + 3600000); } // v126
   if (!hs.week) return [dayStart(hs.day), new Date(dayStart(hs.day).getTime() + 86400000)];
   const m = dayStart(hs.day); const k = (m.getDay() + 6) % 7; m.setDate(m.getDate() - k); // lundi
   return [m, new Date(m.getTime() + 7 * 86400000)];
@@ -3223,15 +3228,15 @@ function drawHisto() {
   if (hs.text == null && !hs.busy) setTimeout(() => { if (hs.text == null && !hs.busy) loadHisto(); }, 0); // v55 : plus de bouton « Voir »
   const lab2 = hs.week ? jourTxt(a) + ' → ' + jourTxt(new Date(b.getTime() - 86400000)) : jourTxt(a);
   const nrN = isDispatcher() ? nr.list.length : 0;
-  box.innerHTML = '<div class="card" style="padding:10px 12px"><div class="hsBar"><button class="hsArr" id="hPrev">‹</button>' +
-    '<label class="hsDate">' + esc(lab2) + ' <span class="small">📅</span><input type="date" id="hDate" value="' + a.toISOString().slice(0, 10) + '"></label>' +
+  box.innerHTML = '<div class="card" style="padding:10px 12px"><div class="hsBar"><button class="hsArr" id="hPrev"' + (hsLim() && a <= hsMin() ? ' disabled' : '') + '>‹</button>' +
+    '<label class="hsDate">' + esc(lab2) + ' <span class="small">📅</span><input type="date" id="hDate" value="' + a.toISOString().slice(0, 10) + '"' + (hsLim() ? ' min="' + hsMin().toISOString().slice(0, 10) + '"' : '') + '></label>' +
     '<button class="hsArr" id="hNext"' + (b > new Date() ? ' disabled' : '') + '>›</button>' +
-    '<div class="hsTog">' + [['jour', 'Soirée'], ['sem', 'Semaine']].map((x) => '<button data-hm="' + x[0] + '" class="' + ((x[0] === 'sem') === hs.week ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div></div>' +
+    (hsLim() ? '' : '<div class="hsTog">' + [['jour', 'Soirée'], ['sem', 'Semaine']].map((x) => '<button data-hm="' + x[0] + '" class="' + ((x[0] === 'sem') === hs.week ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div>') + '</div>' + // v126
     '<div class="hsChips">' + [['tout', 'Tout'], ['cash', '🔵 Cash'], ['emt', '🟡 EMT']].map((x) => '<button data-hf="' + x[0] + '" class="' + ((hs.f || 'tout') === x[0] ? 'on' : '') + '"' + (x[0] === 'ver' && nrN ? ' style="border-color:#ef4444"' : '') + '>' + x[1] + (x[0] === 'ver' && nrN ? ' <span class="hsDot">' + nrN + '</span>' : '') + '</button>').join('') + '</div>' +
     (false && nrN && hs.f !== 'ver' ? '<div class="hsPop" data-hf="ver">🔴 ' + nrN + ' paiement' + (nrN > 1 ? 's' : '') + ' à vérifier — touche ici</div>' : '') +
     (hs.busy ? '<div class="small" style="margin-top:6px">Chargement…</div>' : '') + '</div>' + (hs.f === 'ver' ? nrHtml() : '') +
-    (!hs.busy && hs.text != null ? histoPeople() + histoTotals() + addHtml() + '<div class="two"><button class="btn ghost sm" id="hCsv">⬇️ CSV (Sheet)</button><button class="btn ok sm" id="hShare">Partager</button></div>' +
-      '<div class="small" style="margin-top:6px">Le CSV s’ouvre dans Google Sheets (Fichier → Importer) ou Excel.</div>' : '');
+    (!hs.busy && hs.text != null ? histoPeople() + (hsVieux(a) ? addHtml() : histoTotals() + addHtml() + '<div class="two"><button class="btn ghost sm" id="hCsv">⬇️ CSV (Sheet)</button><button class="btn ok sm" id="hShare">Partager</button></div>' +
+      '<div class="small" style="margin-top:6px">Le CSV s’ouvre dans Google Sheets (Fichier → Importer) ou Excel.</div>') : '') /* v126 : pas de total ni d’export après 7 jours pour MOUSSE */;
   const move = (n) => { const d = new Date(dayStart(hs.day)); d.setDate(d.getDate() + n * (hs.week ? 7 : 1)); hs.day = d; hs.text = null; loadHisto(); };
   box.querySelectorAll('[data-hm]').forEach((x) => { x.onclick = () => { hs.week = x.dataset.hm === 'sem'; hs.text = null; loadHisto(); }; });
   $('hPrev').onclick = () => move(-1); $('hNext').onclick = () => move(1);
@@ -4922,7 +4927,7 @@ async function detteSweep() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 125;
+const APP_V = 126;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
