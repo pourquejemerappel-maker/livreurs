@@ -48,6 +48,7 @@
   <div class="card hide" id="chat">
     <div class="small" style="margin-bottom:4px">Messages avec ton livreur <span style="opacity:.7">(ton numéro reste privé)</span></div>
     <div class="feed" id="feed"></div>
+    <div class="small hide" id="attente" style="text-align:center;opacity:.7;margin:6px 0">Ton livreur termine une autre livraison. Il verra ton message quand il partira vers toi.</div>
     <div id="write"><div class="quick" style="margin-top:8px"><button data-q="👍 J’arrive">👍 J’arrive</button><button data-q="⏳ J’arrive dans 2 minutes">⏳ J’arrive dans 2 minutes</button></div>
     <div class="row"><input id="txt" maxlength="300" placeholder="Écris au livreur…"><label title="Photo">📷<input type="file" id="pic" accept="image/*" class="hide"></label><label title="Vocal" id="mic" class="hide"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="12" rx="3" fill="currentColor"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21.5"/><path d="M8.5 21.5h7"/></svg></label><button id="send">➤</button></div></div>
     <div class="err" id="err"></div>
@@ -96,12 +97,13 @@ function paint(d) {
     return;
   }
   $('chat').classList.remove('hide'); $('write').classList.remove('hide'); // v22 : chat fermé ; v80 : rouvert (site) ; v113 : ouvert pour toutes les commandes
+  $('attente').classList.toggle('hide', !(d.statut === 'assignee' && !d.enRoute)); // v125
   if (d.statut === 'ici') { $('eta').textContent = 'Arrivé'; $('stat').textContent = 'Ton livreur est devant. Sors le rejoindre 🙂'; $('prog').style.width = '100%'; }
   else if (d.statut === 'assignee' && d.eta) {
     const min = Math.max(1, Math.round((d.eta - Date.now()) / 60000));
     if (total == null) total = min;
     $('eta').textContent = '~' + min + ' min';
-    $('stat').textContent = 'Ton livreur est en route (arrivée vers ' + new Date(d.eta).getHours() + ':' + String(new Date(d.eta).getMinutes()).padStart(2, '0') + ').';
+    $('stat').textContent = (d.enRoute ? 'Ton livreur est en route (arrivée vers ' : 'Arrivée prévue vers ') + new Date(d.eta).getHours() + ':' + String(new Date(d.eta).getMinutes()).padStart(2, '0') + (d.enRoute ? ').' : '.'); // v125
     $('prog').style.width = Math.min(95, Math.max(10, 100 - (min / Math.max(total, min)) * 90)) + '%';
   } else { $('eta').textContent = 'Reçue'; $('stat').textContent = 'Ta commande est reçue, on te trouve un livreur.'; $('prog').style.width = '10%'; }
 }
