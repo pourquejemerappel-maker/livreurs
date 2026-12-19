@@ -394,7 +394,7 @@ const ACTIVES = ['demande', 'load', 'ouverte'];
 let stocks = {}, soirees = {}, mySoiree = null, mvts = [];
 const nomDe = (id) => (id === RESERVE ? 'Réserve' : id === 'proprietaire' ? OWNER : isDep(id) ? 'Dépôt de ' + nomDe(id.replace(/-depot$/, '')) : (team[id] && team[id].nom) || id);
 const hhmm = (ts) => { const d = ts && ts.toDate ? ts.toDate() : (ts ? new Date(ts) : null); return d ? d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0') : ''; };
-const qty = (o) => (o.L || 0) + ' L · ' + (o.XL || 0) + ' XL' + (dkN(o) ? ' · 🍾 ' + dkTxt(o) : '');
+const qty = (o) => (o.L || 0) + ' L · ' + (o.XL || 0) + ' XXL' + (dkN(o) ? ' · 🍾 ' + dkTxt(o) : '');
 
 function startLive() {
   finState.team = null; finState.me = null; setTimeout(initFin, 0);
@@ -487,9 +487,9 @@ function renderDirect() {
     if ((isOwner() || me.role === 'complet') && cid) {
       const a = st(cid), d = st(DEP(cid)), moi = cid === me.mid;
       // v106 : une petite ligne « sur moi » (le dépôt reste dans 📦 Stock)
-      bar.innerHTML = '<div class="v106me">📦 ' + (moi ? 'Sur moi' : esc(nomDe(cid)) + ' (sur lui)') + ' : <b>' + (a.L || 0) + ' L · ' + (a.XL || 0) + ' XL' + (dkN(a) ? ' · 🍾 ' + esc(dkTxt(a)) : '') + '</b></div>';
+      bar.innerHTML = '<div class="v106me">📦 ' + (moi ? 'Sur moi' : esc(nomDe(cid)) + ' (sur lui)') + ' : <b>' + (a.L || 0) + ' L · ' + (a.XL || 0) + ' XXL' + (dkN(a) ? ' · 🍾 ' + esc(dkTxt(a)) : '') + '</b></div>';
       bar.classList.remove('hide');
-    } else if (isStaff() && me.mid) { const a = st(me.mid); bar.innerHTML = '<div class="v106me">📦 Sur moi : <b>' + (a.L || 0) + ' L · ' + (a.XL || 0) + ' XL' + (dkN(a) ? ' · 🍾 ' + esc(dkTxt(a)) : '') + '</b></div>'; bar.classList.remove('hide'); } // v106 : lost aussi
+    } else if (isStaff() && me.mid) { const a = st(me.mid); bar.innerHTML = '<div class="v106me">📦 Sur moi : <b>' + (a.L || 0) + ' L · ' + (a.XL || 0) + ' XXL' + (dkN(a) ? ' · 🍾 ' + esc(dkTxt(a)) : '') + '</b></div>'; bar.classList.remove('hide'); } // v106 : lost aussi
     else bar.classList.add('hide');
   }
   const list = Object.keys(soirees).map((id) => Object.assign({ id }, soirees[id])).sort((a, b) => ((a.demandeLe && a.demandeLe.seconds) || 0) - ((b.demandeLe && b.demandeLe.seconds) || 0));
@@ -531,7 +531,7 @@ function reqHtml(s) {
       (me.role === 'complet' ? '<div class="who">' + [[me.mid, 'De moi (' + qty(st(me.mid)) + ')'], [DEP(me.mid), 'Du dépôt (' + qty(st(DEP(me.mid))) + ')']].map((x) =>
         '<button class="rSrc ' + (src === x[0] ? 'on' : '') + '" data-src="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>' : '') +
       '<div class="step"><span>L</span><button data-k="L" data-d="-1">−</button><div class="v">' + d.L + '</div><button data-k="L" data-d="1">+</button></div>' +
-      '<div class="step"><span>XL</span><button data-k="XL" data-d="-1">−</button><div class="v">' + d.XL + '</div><button data-k="XL" data-d="1">+</button></div>' +
+      '<div class="step"><span>XXL</span><button data-k="XL" data-d="-1">−</button><div class="v">' + d.XL + '</div><button data-k="XL" data-d="1">+</button></div>' +
       (over ? '<div class="err">Tu n’as que ' + qty(have) + '.</div>' : '') +
       (!d.L && !d.XL ? '<div class="small" style="margin-bottom:8px">Sans load, il part avec ce qu’il a déjà.</div>' : '')) +
     (canAuthorize(s) ? '<div class="two"><button class="btn red rNo">Refuser</button><button class="btn ok rYes" ' + (over ? 'disabled' : '') + '>' + (self ? 'Ouvrir ma soirée' : 'Autoriser + envoyer') + '</button></div>'
@@ -607,7 +607,7 @@ function renderStock() {
     .sort((a, b) => ({ complet: 0, limite: 1, livreur: 2 }[team[a].role] - { complet: 0, limite: 1, livreur: 2 }[team[b].role]) || team[a].nom.localeCompare(team[b].nom, 'fr'))
     .map((id) => (team[id].role === 'complet' ? [id, DEP(id)] : [id]))) : me.role === 'limite' ? [me.mid].concat(limIds()) : [me.mid];
   $('stockList').innerHTML = ids.map((id) => '<div class="srow"><span>' + (isDep(id) ? '&nbsp;&nbsp;↳ ' : '') + esc(isDep(id) ? 'au dépôt' : nomDe(id) + (team[id] && team[id].role === 'complet' ? ' (sur lui)' : '')) + (id === me.mid ? ' · moi' : '') + '</span><b>' + qty(st(id)) + (isOwner() ? ' <button class="linkbtn" data-fix="' + id + '" style="padding:0 0 0 8px">✏️</button>' : '') + '</b></div>' + (isOwner() && fixS.id === id ? fixForm(id) : '')).join('') +
-    (isOwner() ? '<button class="linkbtn" id="fixAll" style="margin-top:8px;color:var(--danger)">' + (fixS.all ? 'Appuie encore : tout le monde à 0 L · 0 XL' : '🔄 Remettre tout le monde à 0') + '</button><div class="err" id="fixErr"></div>' : '');
+    (isOwner() ? '<button class="linkbtn" id="fixAll" style="margin-top:8px;color:var(--danger)">' + (fixS.all ? 'Appuie encore : tout le monde à 0 L · 0 XXL' : '🔄 Remettre tout le monde à 0') + '</button><div class="err" id="fixErr"></div>' : '');
   bindFix(ids);
   const srcs = giveSources();
   if (srcs.indexOf(give.from) < 0) give.from = srcs[0];
@@ -695,8 +695,8 @@ function renderSoiree() {
   } else if (s.statut === 'load') {
     const L = s.load || {};
     h = '<div class="card alert"><div class="label">Ton load est arrivé</div>' +
-      '<p style="margin:0 0 10px">' + esc(nomDe(L.de)) + ' t’envoie <b>' + (L.L || 0) + ' L</b> et <b>' + (L.XL || 0) + ' XL</b>.</p>' +
-      '<p class="small" style="margin-top:0">Compte avant d’accepter. Avec ce que tu as déjà, tu auras ' + ((L.L || 0) + (mine.L || 0)) + ' L · ' + ((L.XL || 0) + (mine.XL || 0)) + ' XL.</p>' +
+      '<p style="margin:0 0 10px">' + esc(nomDe(L.de)) + ' t’envoie <b>' + (L.L || 0) + ' L</b> et <b>' + (L.XL || 0) + ' XXL</b>.</p>' +
+      '<p class="small" style="margin-top:0">Compte avant d’accepter. Avec ce que tu as déjà, tu auras ' + ((L.L || 0) + (mine.L || 0)) + ' L · ' + ((L.XL || 0) + (mine.XL || 0)) + ' XXL.</p>' +
       '<div class="err" id="ciErr"></div><div class="two"><button class="btn red" id="ciRefuse">Pas le bon compte</button><button class="btn ok" id="ciAccept">J’accepte</button></div></div>';
   } else if (s.statut === 'ouverte' && isDispMode(s)) {
     h = '<div class="card"><div class="label">🧭 Tu fais le dispatch ce soir</div><p class="small" style="margin-top:0">Va dans En direct. Tu ne reçois pas de commandes à livrer.</p>' +
@@ -790,13 +790,13 @@ async function refuseLoad(s) {
 // « Sur son chemin » : proposé si le détour est de 10 min ou moins, jamais avant la commande où il s'en va.
 
 const SUR_PLACE = 7, MARGE1 = 4, MARGE = 2, DETOUR_MAX = 10;
-let cfg = { prixL: 150, prixXL: 220, mapsKey: '' };
+let cfg = { prixL: 150, prixXL: 240, mapsKey: '' };
 let cmds = {}, prive = {}, myCmds = [], myDone = 0;
 const ttMem = {}; // mémoire des temps de route (15 min)
 
 function startOrders() {
   startTestSweep();
-  stops.push(onSnapshot(doc(db, 'config', 'app'), (s) => { if (s.exists()) cfg = Object.assign({ prixL: 150, prixXL: 220, mapsKey: '' }, s.data()); renderAll(); renderSoiree(); renderCfg(); }, () => {}));
+  stops.push(onSnapshot(doc(db, 'config', 'app'), (s) => { if (s.exists()) cfg = Object.assign({ prixL: 150, prixXL: 240, mapsKey: '' }, s.data()); renderAll(); renderSoiree(); renderCfg(); }, () => {}));
   if (isOwner() || isStaff()) {
     stops.push(onSnapshot(query(collection(db, 'commandes'), where('statut', 'in', ['attente', 'assignee', 'ici'])), (qs) => {
       cmds = {}; qs.forEach((d) => { if (!hidDoc(d.data())) cmds[d.id] = Object.assign({ id: d.id }, d.data()); }); renderAll(); qtySync(); autoRefresh(); try { siteWatch('o', Object.values(cmds)); } catch (e) {}
@@ -1011,7 +1011,7 @@ function renderNew() {
     '<input id="nfClient" placeholder="Nom du client" value="' + esc(f.client) + '">' +
     '<input id="nfAdr" placeholder="Adresse (ex. 5000 jean-talon)" autocomplete="off" value="' + esc(f.q) + '"><div id="nfSugs"></div>' +
     '<div class="step"><span>L</span><button data-k="L" data-d="-1">−</button><div class="v">' + f.L + '</div><button data-k="L" data-d="1">+</button>' +
-    '<span style="margin-left:10px">XL</span><button data-k="XL" data-d="-1">−</button><div class="v">' + f.XL + '</div><button data-k="XL" data-d="1">+</button></div>' +
+    '<span style="margin-left:10px">XXL</span><button data-k="XL" data-d="-1">−</button><div class="v">' + f.XL + '</div><button data-k="XL" data-d="1">+</button></div>' +
     (f.dkOpen || dkN(f) ? '<div style="border:1px solid #6b21a8;background:#140c1f;border-radius:12px;padding:8px 10px;margin:2px 0 10px"><div style="display:flex;justify-content:space-between;font-size:13px;font-weight:800;color:#d8b4fe;margin-bottom:4px"><span>🍾 Drinks</span><button class="linkbtn" id="nfDkX" style="color:#d8b4fe">✕</button></div>' +
       DK.map((k) => dkRowH(k, f[k] || 0, 'data-dkk', true)).join('') + '</div>'
       : '<button class="btn ghost" id="nfDk" style="border:1px dashed #6b21a8;color:#d8b4fe;margin:2px 0 10px;padding:9px">🍾 Drink +</button>') +
@@ -1141,7 +1141,7 @@ async function computeOpts() {
 }
 function optLine(c, best, i) {
   const title = c.kind === 'chemin' ? '🛣️ ' + esc(c.nom) + ' — sur son chemin' : esc(c.nom) + (c.avant ? ' — à la fin de sa file' : ' — libre');
-  const det = !c.ok ? 'pas assez de stock (' + c.left.L + ' L, ' + c.left.XL + ' XL' + (dkN(c.left) ? ', 🍾 ' + dkTxt(c.left) : '') + ')' : c.kind === 'chemin' ? 'entre ' + esc(c.apres) + ' et ' + esc(c.avantDe) + ' · détour +' + c.detour + ' min · arriverait ~' + hm(c.arr) : 'arriverait ~' + hm(c.arr) + (c.avant ? ' · après ' + c.avant + ' commande' + (c.avant > 1 ? 's' : '') : '');
+  const det = !c.ok ? 'pas assez de stock (' + c.left.L + ' L, ' + c.left.XL + ' XXL' + (dkN(c.left) ? ', 🍾 ' + dkTxt(c.left) : '') + ')' : c.kind === 'chemin' ? 'entre ' + esc(c.apres) + ' et ' + esc(c.avantDe) + ' · détour +' + c.detour + ' min · arriverait ~' + hm(c.arr) : 'arriverait ~' + hm(c.arr) + (c.avant ? ' · après ' + c.avant + ' commande' + (c.avant > 1 ? 's' : '') : '');
   return '<div class="sugg' + (best ? ' best' : '') + (c.kind === 'chemin' ? ' road' : '') + '"><div><b>' + title + '</b><div class="t">' + det + '</div></div><button class="btn ' + (best ? 'ok' : 'ghost') + ' sm" data-o="' + i + '" ' + (c.ok ? '' : 'disabled') + '>' + (c.kind === 'chemin' ? 'Insérer' : 'Assigner') + '</button></div>';
 }
 function drawAssign() {
@@ -1171,7 +1171,7 @@ async function saveOrder(opt) {
   const f = NF; if (!f || f.busy) return;
   $('nfErr').textContent = '';
   if (!f.q.trim() && !(opt && opt.type === 'pickup')) return ($('nfErr').textContent = 'Écris l’adresse.');
-  if (!f.L && !f.XL && !dkN(f)) return ($('nfErr').textContent = 'Mets au moins 1 L, 1 XL ou 1 drink.');
+  if (!f.L && !f.XL && !dkN(f)) return ($('nfErr').textContent = 'Mets au moins 1 L, 1 XXL ou 1 drink.');
   f.busy = true;
   try {
     // v101 : paiement en mots-clés
@@ -1298,7 +1298,7 @@ function pillRow(s) {
   if (s.recharge) st += ' · 📦 recharge';
   const low = seeStock && left.L < 2;
   return '<div class="v106r' + (on ? ' on' : '') + '" data-pill="' + s.mid + '"><span class="dt" style="background:' + dot + '"></span><div class="v106n"><b>' + (isUberMid(s.mid) ? '🚕 ' : '') + esc(s.nom) + '</b><div class="v106s">' + (isUberMid(s.mid) ? esc(st) : st) + (q.length > 1 ? ' · ' + q.length + ' cmd' : '') + '</div></div>' +
-    (seeStock ? '<div class="v106k' + (low ? ' low' : '') + '">' + left.L + ' L' + (left.XL ? '<span> · ' + left.XL + ' XL</span>' : '') + (dkN(left) > 0 ? '<span style="color:#d8b4fe"> · 🍾 ' + dkN(left) + '</span>' : '') + '</div>' : '') + '<span class="v106c">' + (on ? '▴' : '›') + '</span></div>';
+    (seeStock ? '<div class="v106k' + (low ? ' low' : '') + '">' + left.L + ' L' + (left.XL ? '<span> · ' + left.XL + ' XXL</span>' : '') + (dkN(left) > 0 ? '<span style="color:#d8b4fe"> · 🍾 ' + dkN(left) + '</span>' : '') + '</div>' : '') + '<span class="v106c">' + (on ? '▴' : '›') + '</span></div>';
 }
 function pillOf(s) {
   const q = queueOf(s.mid), q0 = q[0], plan = planOf(q), left = stockLeft(s.mid);
@@ -1313,7 +1313,7 @@ function pillOf(s) {
   if (s.recharge) nx += '<div style="margin-top:3px">📦 recharge en attente</div>';
   if (isUberMid(s.mid)) { nx = ''; st = sortis[s.mid] ? '🔒 déconnecté' : s.pause ? '🔴 pas disponible' : q.length ? q.length + ' en cours' : 'dispo'; dot = s.pause ? '#8b8b94' : q.some((c) => !c.accepte || attendPaie(c)) ? '#f5b301' : 'var(--cash)'; if (q.some((c) => !c.accepte)) nx = '<div style="margin-top:3px">⏳ doit accepter</div>'; }
   return '<div class="lvp' + (svcSel === s.mid ? ' on' : '') + '" data-pill="' + s.mid + '"><b>' + (isUberMid(s.mid) ? '🚕 ' : '') + esc(s.nom) + '</b><span class="dt" style="background:' + dot + '"></span>' + esc(st) + nx +
-    '<div class="small" style="margin-top:3px">' + q.length + ' cmd' + ((isOwner() || me.role === 'complet') ? ' · reste ' + left.L + ' L ' + left.XL + ' XL' : '') + '</div></div>';
+    '<div class="small" style="margin-top:3px">' + q.length + ' cmd' + ((isOwner() || me.role === 'complet') ? ' · reste ' + left.L + ' L ' + left.XL + ' XXL' : '') + '</div></div>';
 }
 function cardsWithMore(list, more, key) {
   let h = list.slice(0, 2).map((x) => x.h).join('');
@@ -1343,7 +1343,7 @@ function renderQueues() {
     if (!q.length) h += '<div class="small">Libre · ' + esc(s.adresse || '') + '</div>';
     q.forEach((c, i) => {
       h += '<div class="q"><span class="qtap" data-focus="' + c.id + '"><span class="num">' + (i + 1) + '</span><b>' + esc(c.client) + '</b>' + payTag(c) + (i === 0 ? urgChip(c) : '') + ' <span class="small">⤢</span></span>' +
-        '<div class="small" style="margin:3px 0 6px">' + esc(c.adresse) + ' · ' + c.L + ' L ' + c.XL + ' XL · ' + (c.statut === 'ici' ? '<b style="color:var(--cash)">sur place</b>' : c.type ? '' : 'arrivée ~' + hm(plan[i])) + (c.retard ? ' ' + lateTag(c.retard) : '') + (c.note ? '<br>📝 ' + esc(c.note) : '') + '</div>' + (c.type ? uberInfo(c) : '') +
+        '<div class="small" style="margin:3px 0 6px">' + esc(c.adresse) + ' · ' + c.L + ' L ' + c.XL + ' XXL · ' + (c.statut === 'ici' ? '<b style="color:var(--cash)">sur place</b>' : c.type ? '' : 'arrivée ~' + hm(plan[i])) + (c.retard ? ' ' + lateTag(c.retard) : '') + (c.note ? '<br>📝 ' + esc(c.note) : '') + '</div>' + (c.type ? uberInfo(c) : '') +
         '<div class="seg" style="margin:0">' + (c.bloque ? '<button class="on" data-a="paid" data-id="' + c.id + '">✓ ' + payWord(c) + ' reçu</button>' : '') +
         '<button data-a="modif" data-id="' + c.id + '">✏️ Modifier</button>' + // v104 : plus de 💬 Client ni 📒 Dette
         (menuOpen === c.id ? '<button data-a="unassign" data-id="' + c.id + '">Retirer</button><button data-a="cancel" data-id="' + c.id + '">Annuler</button>' : '<button data-a="menu" data-id="' + c.id + '" style="flex:0 0 46px">⋯</button>') + '</div>' +
@@ -1396,7 +1396,7 @@ function renderQueues() {
   if (NF && $('nfAssign')) drawAssign(); // v27 : les boutons Uber / pick-up suivent la pause
   dispoWatch(); // v112
 }
-const qtyTxt = (c) => [c.L ? c.L + ' L' : '', c.XL ? c.XL + ' XL' : '', dkN(c) ? '🍾 ' + dkTxt(c) : ''].filter(Boolean).join(' · ');
+const qtyTxt = (c) => [c.L ? c.L + ' L' : '', c.XL ? c.XL + ' XXL' : '', dkN(c) ? '🍾 ' + dkTxt(c) : ''].filter(Boolean).join(' · ');
 let livreesSoir = 0;
 setInterval(() => { if (me && (isOwner() || isStaff()) && curTab === 'direct' && !fx.id) renderQueues(); }, 30000);
 function msgBox(c, eta) {
@@ -1520,7 +1520,7 @@ function sitePayBand(c) {
 function myOrdersHtml(s) {
   const mine = st(me.mid);
   const plan = myCmds.length ? planOf(myCmds) : [];
-  const soir = '<details class="card" style="margin-top:4px"><summary class="small" style="cursor:pointer">Ma soirée ▾ · ' + (mine.L || 0) + ' L · ' + (mine.XL || 0) + ' XL sur toi · ' + (s.livrees || 0) + ' livraison' + ((s.livrees || 0) > 1 ? 's' : '') + '</summary>' +
+  const soir = '<details class="card" style="margin-top:4px"><summary class="small" style="cursor:pointer">Ma soirée ▾ · ' + (mine.L || 0) + ' L · ' + (mine.XL || 0) + ' XXL sur toi · ' + (s.livrees || 0) + ' livraison' + ((s.livrees || 0) > 1 ? 's' : '') + '</summary>' +
     (myCmds.length > 1 ? '<div class="label" style="margin-top:10px">Ensuite</div>' + myCmds.slice(1).map((d, i) => '<div class="q"><span class="num">' + (i + 2) + '</span><b>' + esc(d.client) + '</b> <span class="small">~' + hm(plan[i + 1]) + ' · ' + esc(qtyTxt(d)) + '</span><div class="small" style="margin-top:3px">📍 ' + esc(d.adresse) + '</div></div>').join('') : '<div class="small" style="margin-top:8px">Rien d’autre en attente.</div>') +
     '<p class="small" style="margin-bottom:0">Départ : ' + esc(s.adresse || '') + '</p></details>';
   if (!myCmds.length) return '<div class="card center" style="padding:28px 14px"><div style="font-size:38px">🌙</div><div style="font-size:18px;font-weight:700;margin:8px 0 4px">Pas de commande pour l’instant</div><div class="small">Le dispatch t’en enverra une ici.</div></div>' + soir + venteHtml(s) + finCard(s);
@@ -2204,7 +2204,7 @@ function drawDm() {
   const rows = sv.map((x) => ({ mid: x.mid, nom: nomDe(x.mid), s: st(x.mid), q: queueOf(x.mid) })).sort((a2, b2) => (a2.s.L || 0) - (b2.s.L || 0));
   const mx = Math.max(10, ...rows.map((r) => r.s.L || 0));
   box.innerHTML = '<div class="card"><div class="label">📦 Stock sur les livreurs</div>' + (rows.map((r) => { const L = r.s.L || 0, XL = r.s.XL || 0, low = L < 2;
-    return '<div style="margin:8px 0"><div style="display:flex;justify-content:space-between;font-size:14px"><span><b>' + esc(r.nom) + '</b> <span class="small">· ' + (r.q.length ? (r.q[0].enRouteLe ? 'en route' : r.q.length + ' cmd') : 'libre') + '</span></span><b' + (low ? ' style="color:#fb923c"' : '') + '>' + L + ' L' + (XL ? ' · ' + XL + ' XL' : '') + '</b></div>' +
+    return '<div style="margin:8px 0"><div style="display:flex;justify-content:space-between;font-size:14px"><span><b>' + esc(r.nom) + '</b> <span class="small">· ' + (r.q.length ? (r.q[0].enRouteLe ? 'en route' : r.q.length + ' cmd') : 'libre') + '</span></span><b' + (low ? ' style="color:#fb923c"' : '') + '>' + L + ' L' + (XL ? ' · ' + XL + ' XXL' : '') + '</b></div>' +
       '<div style="height:7px;background:var(--line);border-radius:9px;margin-top:4px"><div style="height:7px;width:' + Math.round(Math.min(100, L * 100 / mx)) + '%;background:' + (low ? '#f97316' : '#22c55e') + ';border-radius:9px"></div></div></div>'; }).join('') || '<div class="small">Personne en service pour l’instant.</div>') +
     (rows.some((r) => (r.s.L || 0) < 2) ? '<div class="small" style="margin-top:6px">🟠 moins de 2 L → recharge à prévoir</div>' : '') + '</div>';
 }
@@ -2667,7 +2667,7 @@ function dtvDraw() {
     const c = dtvCmd(x.cmd), jours = Math.floor((Date.now() - tsMs(x.creeLe)) / 86400000);
     h = head('📒 Dette') + '<div style="padding:10px 14px 40px"><div class="card"><b style="font-size:20px">' + esc(x.client || 'Client') + ' · ' + money(x.montant || 0) + '</b>' +
       row('Livreur', '🛵 ' + esc(x.livreurNom || nomDe(x.livreur) || '—')) + row('Créée le', esc(dtvWhen(x.creeLe))) + row('Créée par', esc(x.creeParNom || nomDe(x.creePar) || '—')) + row('Raison', esc(dtvRaison(x))) +
-      (c ? row('Commande', (c.L ? c.L + ' L ' : '') + (c.XL ? c.XL + ' XL ' : '') + (isFinite(totNow(c)) ? '· ' + money(totNow(c)) : '')) : '') + row('Responsable', esc(respNom(x))) + (x.montantAvant != null ? row('Montant baissé', money(x.montantAvant) + ' → ' + money(x.montant || 0) + ' · ' + esc(x.baisseRaison || '') + (x.baisseParNom ? ' (' + esc(x.baisseParNom) + ')' : '') + ' · ✓ ' + OWNER) : '') + (x.statut === 'reglee' || x.statut === 'payee_att' ? '' : row('Depuis', jours + ' jour' + (jours > 1 ? 's' : '')));
+      (c ? row('Commande', (c.L ? c.L + ' L ' : '') + (c.XL ? c.XL + ' XXL ' : '') + (isFinite(totNow(c)) ? '· ' + money(totNow(c)) : '')) : '') + row('Responsable', esc(respNom(x))) + (x.montantAvant != null ? row('Montant baissé', money(x.montantAvant) + ' → ' + money(x.montant || 0) + ' · ' + esc(x.baisseRaison || '') + (x.baisseParNom ? ' (' + esc(x.baisseParNom) + ')' : '') + ' · ✓ ' + OWNER) : '') + (x.statut === 'reglee' || x.statut === 'payee_att' ? '' : row('Depuis', jours + ' jour' + (jours > 1 ? 's' : '')));
     if (x.statut === 'reglee' || x.statut === 'payee_att') {
       h += row('Payée', dtvPaid(x)) + (x.regleAuto ? row('Comment', 'réglée toute seule quand l’EMT a été confirmé') : '') + row('Le', esc(dtvWhen(x.regleLe))) + row('Par', esc(x.regleParNom || (x.regleAuto ? 'automatique' : '—'))) +
         (x.statut === 'reglee' ? row('Statut', '<span style="color:var(--cash)">✓ approuvée</span>') : row('Statut', '<span style="color:#fcd34d">⏳ attend ' + OWNER + '</span>'));
@@ -2901,7 +2901,7 @@ function renderFocus() {
   const u = urgOf(c);
   let h = '<div class="fhead"><button class="linkbtn" id="fxBack">‹ Retour</button><span class="st ' + UI[u.k][0] + '">' + UI[u.k][1] + ' ' + UI[u.k][2] + '</span></div><div class="fbody">';
   if (u.k === 'new') {
-    h += '<div class="small">Nouvelle commande</div><div class="fclient">' + esc(c.client) + '</div>' + testTag(c) + '<div class="faddr">📍 ' + esc(c.adresse) + ' · ' + c.L + ' L ' + c.XL + ' XL</div>' + '<div style="margin:6px 0">' + payTag(c) + '</div>';
+    h += '<div class="small">Nouvelle commande</div><div class="fclient">' + esc(c.client) + '</div>' + testTag(c) + '<div class="faddr">📍 ' + esc(c.adresse) + ' · ' + c.L + ' L ' + c.XL + ' XXL</div>' + '<div style="margin:6px 0">' + payTag(c) + '</div>';
     if (fx.opts === 'calc' || fx.opts == null) h += '<div class="small" style="margin:10px 0">Calcul du meilleur livreur…</div>';
     else if (!fx.opts.length) h += '<div class="small" style="margin:10px 0">Aucun livreur en service.</div>';
     else {
@@ -2915,7 +2915,7 @@ function renderFocus() {
   } else {
     const q = queueOf(c.livreur), plan = planOf(q), nx = q[1];
     h += '<div class="small">' + (c.type === 'uber' ? '🚕' : c.type === 'pickup' ? '📍' : '🚗') + ' <b style="color:var(--text)">' + esc(c.livreurNom || nomDe(c.livreur)) + '</b> ' + (c.type === 'uber' ? 'envoie un Uber à' : c.type === 'pickup' ? 'attend au pick-up' : u.k === 'ici' ? 'est chez' : 's’en va chez') + '</div><div class="fclient">' + esc(c.client) + '</div>' + testTag(c) +
-      '<div class="faddr">📍 ' + esc(c.adresse) + ' · ' + c.L + ' L ' + c.XL + ' XL</div>' +
+      '<div class="faddr">📍 ' + esc(c.adresse) + ' · ' + c.L + ' L ' + c.XL + ' XXL</div>' +
       (c.type ? uberInfo(c) : '<div class="fban ' + UI[u.k][0] + '">' + UI[u.k][1] + ' ' + (u.k === 'ici' ? 'Sur place depuis ' + u.min + ' min' : u.k === 'proche' ? 'Arrive dans ~' + u.eta + ' min' : 'En route · arrivée ~' + hm(plan[0])) + (c.retard ? ' · ' + lateTag(c.retard) : '') + '</div>') +
       '<div style="margin:6px 0">Paiement : ' + payTag(c) + (c.note ? '<div class="small">📝 ' + esc(c.note) + '</div>' : '') + '</div>';
     if (false && fx.cl.length) h += '<div class="fchat"><div class="small">Livreur ↔ client</div>' + fx.cl.slice(-3).map((m) => '<div><b>' + (m.de === 'client' ? esc(prenom(c.client)) : esc(c.livreurNom || '')) + ' :</b> ' + esc(m.txt || '') + (m.img ? '<img class="thumb" src="' + esc(m.img) + '" alt="photo">' : '') + '</div>').join('') + '</div>';
@@ -3200,7 +3200,7 @@ async function loadHisto() {
   const dOk = dts.filter((d) => d.statut !== 'refusee');
   if (dOk.length) x += '\n\n📒 Dettes : ' + dOk.map((d) => d.client + ' ' + money(d.montant || 0) + ' (resp. ' + respNom(d) + (d.statut === 'reglee' ? ', réglée' : '') + ')').join(' · ');
   const rOk = rets.filter((r) => r.statut === 'recue');
-  if (rOk.length) x += '\n\n📦 Stock rendu : ' + rOk.map((r) => r.deNom + ' → ' + r.versNom + ' ' + r.L + ' L · ' + r.XL + ' XL').join(' · ');
+  if (rOk.length) x += '\n\n📦 Stock rendu : ' + rOk.map((r) => r.deNom + ' → ' + r.versNom + ' ' + r.L + ' L · ' + r.XL + ' XXL').join(' · ');
   const cash = rems.filter((r) => r.statut === 'recue');
   if (cash.length) x += '\n\n💵 Cash remis : ' + cash.map((r) => r.deNom + ' → ' + r.versNom + ' ' + money(r.montant)).join(' · ');
   hs.text = livrees.length || x ? t + x : (hs.week ? 'Semaine du ' + jourTxt(a) : 'Soirée du ' + jourTxt(a)) + '\nAucune livraison.';
@@ -3471,7 +3471,7 @@ function bindRc() {
   if ($('rcGo')) $('rcGo').onclick = async () => {
     const s = Object.keys(soirees).map((id) => Object.assign({ id }, soirees[id])).find((x) => x.mid === rc.mid && working(x));
     if (!s || rc.busy) return;
-    if (!rc.L && !rc.XL) { rc.err = 'Choisis au moins 1 L ou 1 XL.'; return renderQueues(); }
+    if (!rc.L && !rc.XL) { rc.err = 'Choisis au moins 1 L ou 1 XXL.'; return renderQueues(); }
     const src = rc.src || rcSources()[0];
     if (src !== RESERVE && (rc.L > (st(src).L || 0) || rc.XL > (st(src).XL || 0))) { rc.err = 'Tu n’as que ' + qty(st(src)) + '.'; return renderQueues(); }
     rc.busy = true;
@@ -3489,8 +3489,8 @@ function bindRc() {
 function rcLivreur(s) {
   const R = s.recharge; if (!R) return '';
   const mine = st(me.mid);
-  return '<div class="card alert"><div class="label">📦 Recharge</div><p style="margin:0 0 8px">' + esc(nomDe(R.par === 'proprietaire' ? 'proprietaire' : R.par)) + ' t’envoie <b>' + (R.L || 0) + ' L</b> et <b>' + (R.XL || 0) + ' XL</b>.</p>' +
-    '<p class="small" style="margin-top:0">Compte avant d’accepter. Tu auras ' + ((R.L || 0) + (mine.L || 0)) + ' L · ' + ((R.XL || 0) + (mine.XL || 0)) + ' XL.</p>' +
+  return '<div class="card alert"><div class="label">📦 Recharge</div><p style="margin:0 0 8px">' + esc(nomDe(R.par === 'proprietaire' ? 'proprietaire' : R.par)) + ' t’envoie <b>' + (R.L || 0) + ' L</b> et <b>' + (R.XL || 0) + ' XXL</b>.</p>' +
+    '<p class="small" style="margin-top:0">Compte avant d’accepter. Tu auras ' + ((R.L || 0) + (mine.L || 0)) + ' L · ' + ((R.XL || 0) + (mine.XL || 0)) + ' XXL.</p>' +
     '<div class="err" id="rcErr"></div><div class="two"><button class="btn red" id="rcNo">Pas reçu</button><button class="btn ok" id="rcOk">J’accepte</button></div></div>';
 }
 function bindRcLivreur(s) {
@@ -3591,7 +3591,7 @@ function drawDons() {
 // v24 : stock donné à un livreur (par le propriétaire ou MOUSSE) → il accepte ou refuse, même hors soirée.
 function donsLivreur() {
   if (!me || isOwner() || me.role === 'complet') return '';
-  return dons.list.filter((d) => d.vers === me.mid).map((d) => '<div class="card alert"><div class="label">📦 ' + (d.transfert ? (d.par === 'proprietaire' ? OWNER : 'Le dispatch') : d.par === 'proprietaire' ? 'Le propriétaire' : esc(nomDe(d.par))) + ' te donne du stock</div><p style="margin:0 0 6px"><b>' + qty(d) + '</b></p><p class="small" style="margin-top:0">Compte avant d’accepter. Tu auras ' + ((d.L || 0) + (st(me.mid).L || 0)) + ' L · ' + ((d.XL || 0) + (st(me.mid).XL || 0)) + ' XL.</p>' +
+  return dons.list.filter((d) => d.vers === me.mid).map((d) => '<div class="card alert"><div class="label">📦 ' + (d.transfert ? (d.par === 'proprietaire' ? OWNER : 'Le dispatch') : d.par === 'proprietaire' ? 'Le propriétaire' : esc(nomDe(d.par))) + ' te donne du stock</div><p style="margin:0 0 6px"><b>' + qty(d) + '</b></p><p class="small" style="margin-top:0">Compte avant d’accepter. Tu auras ' + ((d.L || 0) + (st(me.mid).L || 0)) + ' L · ' + ((d.XL || 0) + (st(me.mid).XL || 0)) + ' XXL.</p>' +
     '<div class="err" id="dlErr' + d.id + '"></div><div class="two"><button class="btn red" data-dl="' + d.id + '|non">Pas reçu</button><button class="btn ok" data-dl="' + d.id + '|ok">J’accepte</button></div></div>').join('');
 }
 function bindDonsLivreur() {
@@ -3635,7 +3635,7 @@ function uberBtns(o) {
     if (s.pause || sortis[s.mid]) return '<div class="small" style="margin:6px 0">🔴 ' + nom + ' n’est pas disponible (pas d’Uber ni de pick-up).</div>';
     const seeSt = isOwner() || me.role === 'complet', left = stockLeft(s.mid), ok = ((o.L || 0) + (o.XL || 0) > 0) && (!seeSt || (left.L >= (o.L || 0) && left.XL >= (o.XL || 0)));
     const uOk = ok && o.int && o.adr;
-    const why = !ok ? 'pas assez de stock (' + left.L + ' L, ' + left.XL + ' XL)' : !o.int ? 'Uber : seulement si tout est payé en EMT ou en crypto (pas de cash, pas de mélange)' : !o.adr ? 'Uber : écris l’adresse du client' : '';
+    const why = !ok ? 'pas assez de stock (' + left.L + ' L, ' + left.XL + ' XXL)' : !o.int ? 'Uber : seulement si tout est payé en EMT ou en crypto (pas de cash, pas de mélange)' : !o.adr ? 'Uber : écris l’adresse du client' : '';
     return '<div class="two" style="margin:6px 0 2px"><button class="btn ghost sm" data-ub="uber:' + esc(s.mid) + '"' + (uOk ? '' : ' disabled') + '>🚕 Uber avec ' + nom + '</button><button class="btn ghost sm" data-ub="pickup:' + esc(s.mid) + '"' + (ok ? '' : ' disabled') + '>📍 Pick-up chez ' + nom + '</button></div>' +
       (why ? '<div class="small" style="margin-bottom:6px">' + why + '</div>' : '');
   }).join('');
@@ -3714,7 +3714,7 @@ function uberHtml(s) {
   if (!myCmds.length) h += '<div class="card center" style="padding:28px 14px"><div style="font-size:38px">🚕</div><div style="font-size:18px;font-weight:700;margin:8px 0 4px">Pas de commande pour l’instant</div><div class="small">Le dispatch t’enverra un Uber ou un pick-up ici.</div></div>';
   else h += myCmds.slice().sort((a, b) => (a.accepte ? 1 : 0) - (b.accepte ? 1 : 0) || a.ordre - b.ordre).map(ubCard).join('');
   h += venteHtml(s); // v61 : Samuel ajoute ses commandes lui-même
-  h += '<details class="card" style="margin-top:4px"' + (ub.defOpen || !pickDef() ? ' open' : '') + '><summary class="small" style="cursor:pointer">Ma soirée ▾ · ' + (mine.L || 0) + ' L · ' + (mine.XL || 0) + ' XL sur toi · ' + (s.livrees || 0) + ' faite' + ((s.livrees || 0) > 1 ? 's' : '') + '</summary>' +
+  h += '<details class="card" style="margin-top:4px"' + (ub.defOpen || !pickDef() ? ' open' : '') + '><summary class="small" style="cursor:pointer">Ma soirée ▾ · ' + (mine.L || 0) + ' L · ' + (mine.XL || 0) + ' XXL sur toi · ' + (s.livrees || 0) + ' faite' + ((s.livrees || 0) > 1 ? 's' : '') + '</summary>' +
     '<div class="small" style="margin-top:10px">🚕 Uber depuis : <b style="color:var(--text)">' + esc(s.adresse || '') + '</b></div>' +
     '<div class="label" style="margin-top:10px">📍 Mon adresse de pick-up</div>' +
     (ub.defOpen ? '<input id="ubDef" placeholder="Ex. 4500 rue Saint-Denis, Montréal, QC H2J 2L3" value="' + esc(ub.def) + '"><div class="two"><button class="btn ghost sm" id="ubDefX">Annuler</button><button class="btn sm" id="ubDefGo">Enregistrer</button></div>'
@@ -3910,9 +3910,9 @@ function histoPeople() {
       if (hx.edit !== c.id) { h += '<div ' + (owner ? 'data-he="' + c.id + '" ' : '') + 'style="padding:10px 14px;border-top:1px solid var(--line);display:flex;gap:8px;align-items:center' + (owner ? ';cursor:pointer' : '') + '">' + line + '</div>'; return; }
       h += '<div style="padding:10px 14px;border-top:1px solid var(--line);background:var(--card2)"><div style="display:flex">' + line + '</div>' +
         '<div class="small" style="margin-top:4px">Cash reçu ' + money(cash) + (cash > enc ? ' (pourboire ' + money(cash - enc) + ')' : '') + (c.paie != null ? ' · paie ' + money(c.paie) : '') + '</div>' +
-        '<div class="seg" style="margin:10px 0">' + [['pay', 'Paiement'], ['adj', 'Ajuster L / XL'], ['ann', 'Annuler (test)']].map((x) => '<button data-hm2="' + x[0] + '" class="' + (hx.mode === x[0] ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div>';
+        '<div class="seg" style="margin:10px 0">' + [['pay', 'Paiement'], ['adj', 'Ajuster L / XXL'], ['ann', 'Annuler (test)']].map((x) => '<button data-hm2="' + x[0] + '" class="' + (hx.mode === x[0] ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div>';
       if (hx.mode === 'pay') h += payEditHtml(c);
-      if (hx.mode === 'adj') h += '<div style="display:flex;gap:8px"><div style="flex:1"><div class="small">L</div><input id="hxL" type="number" inputmode="numeric" min="0" value="' + hx.L + '"></div><div style="flex:1"><div class="small">XL</div><input id="hxXL" type="number" inputmode="numeric" min="0" value="' + hx.XL + '"></div></div>' +
+      if (hx.mode === 'adj') h += '<div style="display:flex;gap:8px"><div style="flex:1"><div class="small">L</div><input id="hxL" type="number" inputmode="numeric" min="0" value="' + hx.L + '"></div><div style="flex:1"><div class="small">XXL</div><input id="hxXL" type="number" inputmode="numeric" min="0" value="' + hx.XL + '"></div></div>' +
         '<div class="small">Cash reçu ($)</div><input id="hxCash" type="number" inputmode="numeric" min="0" value="' + hx.cash + '">' +
         '<div class="small" style="margin:4px 0 8px">Si la quantité baisse, la différence retourne chez ' + nom + ' ; si elle monte, elle est enlevée de son stock.</div>' +
         '<div class="two"><button class="btn ghost sm" data-hx="1">Fermer</button><button class="btn ok sm" data-hsave="' + c.id + '"' + (hx.busy ? ' disabled' : '') + '>' + (hx.busy ? '…' : 'Enregistrer') + '</button></div>';
@@ -3953,7 +3953,7 @@ function bindHistoPeople() {
     await bt.commit(); }); }; });
   box.querySelectorAll('[data-hsave]').forEach((el) => { el.onclick = () => { const c = C(el.dataset.hsave); if (!c) return;
     const L = Math.round(Number(hx.L)), XL = Math.round(Number(hx.XL)), cash = Math.round(Number(hx.cash));
-    if (!(L >= 0 && XL >= 0 && L + XL > 0)) { hx.err = 'Mets au moins 1 L ou 1 XL (sinon, annule la livraison).'; return drawHisto(); }
+    if (!(L >= 0 && XL >= 0 && L + XL > 0)) { hx.err = 'Mets au moins 1 L ou 1 XXL (sinon, annule la livraison).'; return drawHisto(); }
     if (!(cash >= 0)) { hx.err = 'Écris le cash reçu.'; return drawHisto(); }
     if (c.livreur) { const have = st(c.livreur), needL = L - (c.L || 0), needXL = XL - (c.XL || 0);
       if ((needL > 0 && needL > (have.L || 0)) || (needXL > 0 && needXL > (have.XL || 0))) { hx.err = nomDe(c.livreur) + ' n’a pas assez de stock pour ça (il a ' + qty(have) + '). Donne-lui du stock d’abord.'; return drawHisto(); } }
@@ -4180,7 +4180,7 @@ function lpTotal(c) { const p = prive[c.id] || {}; return p.total || ((c.L || 0)
 const md = { id: null, L: 0, XL: 0, payTxt: '', refs: [''], padRef: '', err: '', busy: false };
 function mdTxtOf(c) { const q = payOf(c), t = []; if (q.cash || (c.encaisser || 0) > 0) t.push((c.encaisser || q.cash) + ' cash'); const e = (q.int || 0) - (q.pad || 0); if (e) t.push(e + ' emt'); if (q.pad) t.push(q.pad + ' pad'); if (q.cry) t.push(q.cry + ' crypto'); if ((e || q.cry) && !c.bloque) t.push('recu'); return t.join(' ') || (c.encaisser || 0) + ' cash'; }
 function mdParse(c) { return nfParse({ payTxt: md.payTxt, L: md.L, XL: md.XL, rab: null }); }
-function mdStock(c) { if (!c.livreur) return ''; const s0 = st(c.livreur); return (md.L > (s0.L || 0) || md.XL > (s0.XL || 0)) ? '⛔ ' + (c.livreurNom || nomDe(c.livreur)) + ' n’a que ' + (s0.L || 0) + ' L · ' + (s0.XL || 0) + ' XL sur lui' : ''; }
+function mdStock(c) { if (!c.livreur) return ''; const s0 = st(c.livreur); return (md.L > (s0.L || 0) || md.XL > (s0.XL || 0)) ? '⛔ ' + (c.livreurNom || nomDe(c.livreur)) + ' n’a que ' + (s0.L || 0) + ' L · ' + (s0.XL || 0) + ' XXL sur lui' : ''; }
 function mdStatus(c) {
   const r = mdParse(c), sk = mdStock(c); let h = '<div style="margin:6px 0 2px">';
   if (r.cash) h += nfChip('#1e3a5f', '#93c5fd', '💵 ' + r.cash + ' $ cash');
@@ -4193,12 +4193,12 @@ function mdStatus(c) {
   if (r.ok && r.pad && !oldP) { const pv = padParse(md.padRef); h += '<div class="small"><b style="color:var(--text)">N° de réf. PAD</b> (ex. DEC101654)</div><input id="mdPad" value="' + esc(md.padRef) + '" placeholder="DEC101654" autocapitalize="characters" autocomplete="off" spellcheck="false" style="font-family:ui-monospace,Menlo,monospace"><div class="small" id="mdPadV" style="color:' + (pv.ok ? 'var(--cash)' : 'var(--danger)') + '">' + (md.padRef ? esc(pv.ok ? '✓ ' + pv.txt : pv.err) : '') + '</div>'; }
   h += r.ok ? '<div class="small" style="color:var(--cash);font-weight:700">✓ ' + r.sum + ' $ = prix ' + qtyTxt({ L: md.L, XL: md.XL }) + (r.frais ? ' · 🚗 +' + r.frais + ' $ de frais pour le livreur' : '') + '</div>' : (r.empty ? '' : '<div class="small" style="color:var(--danger);font-weight:700">' + esc(r.err) + '</div>');
   if (sk) h += '<div class="small" style="color:var(--danger);font-weight:700;margin-top:4px">' + esc(sk) + '</div>';
-  else if (c.livreur) h += '<div class="small" style="margin-top:4px">' + esc(c.livreurNom || nomDe(c.livreur)) + ' a ' + (st(c.livreur).L || 0) + ' L · ' + (st(c.livreur).XL || 0) + ' XL sur lui ✓</div>';
+  else if (c.livreur) h += '<div class="small" style="margin-top:4px">' + esc(c.livreurNom || nomDe(c.livreur)) + ' a ' + (st(c.livreur).L || 0) + ' L · ' + (st(c.livreur).XL || 0) + ' XXL sur lui ✓</div>';
   return h;
 }
 function mdHtml(c) {
   return '<div class="msgc" style="margin:8px 0;border:2px solid #60a5fa"><div style="font-weight:800">✏️ Modifier · ' + esc(c.client || '') + '</div>' +
-    '<div class="step" style="margin:6px 0">L <button data-fa="mdL-">−</button><b style="min-width:22px;text-align:center;display:inline-block">' + md.L + '</b><button data-fa="mdL+">+</button> &nbsp; XL <button data-fa="mdX-">−</button><b style="min-width:22px;text-align:center;display:inline-block">' + md.XL + '</b><button data-fa="mdX+">+</button></div>' +
+    '<div class="step" style="margin:6px 0">L <button data-fa="mdL-">−</button><b style="min-width:22px;text-align:center;display:inline-block">' + md.L + '</b><button data-fa="mdL+">+</button> &nbsp; XXL <button data-fa="mdX-">−</button><b style="min-width:22px;text-align:center;display:inline-block">' + md.XL + '</b><button data-fa="mdX+">+</button></div>' +
     '<div class="small">Comment le client paie ?</div><input id="mdPayTxt" value="' + esc(md.payTxt) + '" autocomplete="off" autocapitalize="off" spellcheck="false" style="font-size:18px;font-weight:800"><div id="mdV">' + mdStatus(c) + '</div>' +
     '<div class="err">' + esc(md.err) + '</div><div class="two"><button class="btn ghost" data-fa="mdX">Annuler</button><button class="btn ok" data-fa="mdGo"' + (md.busy ? ' disabled' : '') + '>Enregistrer</button></div></div>';
 }
@@ -4216,7 +4216,7 @@ async function mdAct(c, a) {
   if (/^md[LX][+-]$/.test(a)) { const k = a[2] === 'L' ? 'L' : 'XL'; md[k] = Math.max(0, md[k] + (a[3] === '+' ? 1 : -1)); md.err = ''; return renderFocus(); }
   if (a !== 'mdGo' || md.busy) return;
   const P = mdParse(c), sk = mdStock(c);
-  if (!(md.L + md.XL > 0)) { md.err = 'Il faut au moins 1 L ou 1 XL.'; return renderFocus(); }
+  if (!(md.L + md.XL > 0)) { md.err = 'Il faut au moins 1 L ou 1 XXL.'; return renderFocus(); }
   if (!P.ok) { md.err = P.err; return renderFocus(); }
   if (sk) { md.err = sk; return renderFocus(); }
   const mode = P.mode, recu = mode === 'cash' || P.recu;
@@ -4326,7 +4326,7 @@ function addHtml() {
   let h = '<div class="card" style="border:2px solid #f5b301"><div style="font-weight:800;font-size:17px;margin-bottom:8px">➕ Ajouter une commande</div>' +
     '<div class="small">Livreur</div>' + seg(addMids().map((id) => [id, nomDe(id)]), ad.mid, 'data-amid') +
     '<div class="small" style="margin-top:6px">Client</div><input id="adClient" value="' + esc(ad.client) + '" placeholder="Nom du client" maxlength="60">' +
-    '<div style="display:flex;gap:8px"><div style="flex:1"><div class="small">L</div><input id="adL" type="number" inputmode="numeric" min="0" value="' + esc(ad.L) + '"></div><div style="flex:1"><div class="small">XL</div><input id="adXL" type="number" inputmode="numeric" min="0" value="' + esc(ad.XL) + '"></div></div>' +
+    '<div style="display:flex;gap:8px"><div style="flex:1"><div class="small">L</div><input id="adL" type="number" inputmode="numeric" min="0" value="' + esc(ad.L) + '"></div><div style="flex:1"><div class="small">XXL</div><input id="adXL" type="number" inputmode="numeric" min="0" value="' + esc(ad.XL) + '"></div></div>' +
     '<div class="small">Paiement · total <b id="adTot" style="color:var(--text)">' + money(tot) + '</b></div>' + seg([['cash', '🔵 Cash'], ['int', '🟡 EMT'], ['cry', '🟣 Crypto'], ['mix', 'Mélange']], ad.mode, 'data-amo');
   if (ad.mode === 'mix') h += '<div class="small" style="margin-top:6px">Partie cash ($)</div><input id="adCash" type="number" inputmode="numeric" value="' + esc(ad.cash) + '"><div class="small">Le reste en :</div>' + seg([['int', '🟡 EMT'], ['cry', '🟣 Crypto']], ad.rest, 'data-are');
   if (needC) h += '<div class="small" style="margin-top:6px"><b style="color:var(--text)">Quelle crypto ?</b> (obligatoire)</div>' + seg(COINS, ad.coin, 'data-aco') + (ad.coin === 'autre' ? '<input id="adAutre" placeholder="Laquelle ? (ex. LTC)" value="' + esc(ad.autre) + '">' : '');
@@ -4356,7 +4356,7 @@ function bindAdd() {
     const fail = (t) => { ad.err = t; drawHisto(); };
     if (!ad.mid) return fail('Choisis le livreur.');
     if (!client) return fail('Écris le nom du client.');
-    if (!(L >= 0 && XL >= 0 && L + XL > 0)) return fail('Mets au moins 1 L ou 1 XL.');
+    if (!(L >= 0 && XL >= 0 && L + XL > 0)) return fail('Mets au moins 1 L ou 1 XXL.');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(ad.date || '') || !/^\d{1,2}:\d{2}$/.test(ad.heure || '')) return fail('Choisis la date et l’heure de la livraison.');
     const mode = ad.mode === 'mix' ? (ad.rest === 'cry' ? 'mixc' : 'mix') : ad.mode, needC = mode === 'cry' || mode === 'mixc';
     const coin = needC ? coinOf(ad.coin, ad.autre) : '';
@@ -4586,7 +4586,7 @@ function bindQty(c) {
   $('lvQGo').onclick = async () => {
     const L = qv.L, XL = qv.XL, dL = L - (c.L || 0), dXL = XL - (c.XL || 0), d = dL * cfg.prixL + dXL * cfg.prixXL, enc = (Number(c.encaisser) || 0) + d;
     if (!dL && !dXL) { lv.panel = null; return renderSoiree(); }
-    if (L + XL <= 0) { qv.err = 'Mets au moins 1 L ou 1 XL (sinon : ⋯ Autre → Je ne peux pas livrer).'; return renderSoiree(); }
+    if (L + XL <= 0) { qv.err = 'Mets au moins 1 L ou 1 XXL (sinon : ⋯ Autre → Je ne peux pas livrer).'; return renderSoiree(); }
     if (enc < 0) { qv.err = 'Le client a déjà payé plus que ça : écris au dispatch.'; return renderSoiree(); }
     const mine = st(me.mid), needL = myCmds.reduce((a, x) => a + (x.id === c.id ? L : (x.L || 0)), 0), needXL = myCmds.reduce((a, x) => a + (x.id === c.id ? XL : (x.XL || 0)), 0);
     if (!c.test && (needL > (mine.L || 0) || needXL > (mine.XL || 0))) { qv.err = 'Pas assez de stock sur toi (' + qty(mine) + ').'; return renderSoiree(); }
@@ -4653,7 +4653,7 @@ function venteHtml(s) {
     const dig = vt.mode === 'int' ? 'l’EMT' : 'la crypto';
     return '<div class="card" style="border:2px solid #f5b301"><div style="font-weight:800;font-size:16px;margin-bottom:8px">➕ Nouvelle commande</div>' +
       '<div class="small">Client</div><input id="vtClient" value="' + esc(vt.client) + '" placeholder="Nom du client" maxlength="60">' +
-      '<div style="display:flex;gap:8px"><div style="flex:1"><div class="small">L</div><input id="vtL" type="number" inputmode="numeric" min="0" value="' + esc(vt.L) + '"></div><div style="flex:1"><div class="small">XL</div><input id="vtXL" type="number" inputmode="numeric" min="0" value="' + esc(vt.XL) + '"></div></div>' +
+      '<div style="display:flex;gap:8px"><div style="flex:1"><div class="small">L</div><input id="vtL" type="number" inputmode="numeric" min="0" value="' + esc(vt.L) + '"></div><div style="flex:1"><div class="small">XXL</div><input id="vtXL" type="number" inputmode="numeric" min="0" value="' + esc(vt.XL) + '"></div></div>' +
       '<div class="small">Livraison</div>' + seg([['uber', '🚕 Uber'], ['pickup', '🏠 Pick-up']], vt.typ, 'data-vty') +
       '<div class="small">Le client paie comment ? · total <b id="vtTot" style="color:var(--text)">' + money(tot) + '</b></div>' + seg([['cash', '🔵 Cash'], ['int', '🟡 EMT'], ['cry', '🟣 Crypto']], vt.mode, 'data-vm') +
       (vt.mode === 'cash' ? '<div class="small">Cash reçu (laisse vide = le total)</div><input id="vtRecu" type="number" inputmode="numeric" value="' + esc(vt.recu) + '" placeholder="' + tot + '">' : '') +
@@ -4665,7 +4665,7 @@ function venteHtml(s) {
   const tot = (Number(vt.L) || 0) * cfg.prixL + (Number(vt.XL) || 0) * cfg.prixXL, seg = (list, cur, attr) => '<div class="seg" style="margin:4px 0">' + list.map((x) => '<button ' + attr + '="' + x[0] + '" class="' + (cur === x[0] ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div>';
   return '<div class="card" style="border:2px solid #f5b301"><div style="font-weight:800;font-size:16px;margin-bottom:8px">➕ Ajouter une vente</div>' +
     '<div class="small">Client</div><input id="vtClient" value="' + esc(vt.client) + '" placeholder="Nom du client" maxlength="60">' +
-    '<div style="display:flex;gap:8px"><div style="flex:1"><div class="small">L</div><input id="vtL" type="number" inputmode="numeric" min="0" value="' + esc(vt.L) + '"></div><div style="flex:1"><div class="small">XL</div><input id="vtXL" type="number" inputmode="numeric" min="0" value="' + esc(vt.XL) + '"></div></div>' +
+    '<div style="display:flex;gap:8px"><div style="flex:1"><div class="small">L</div><input id="vtL" type="number" inputmode="numeric" min="0" value="' + esc(vt.L) + '"></div><div style="flex:1"><div class="small">XXL</div><input id="vtXL" type="number" inputmode="numeric" min="0" value="' + esc(vt.XL) + '"></div></div>' +
     '<div class="small">Paiement · total <b id="vtTot" style="color:var(--text)">' + money(tot) + '</b></div>' + seg([['cash', '🔵 Cash'], ['int', '🟡 EMT'], ['cry', '🟣 Crypto'], ['mix', 'Mélange']], vt.mode, 'data-vm') +
     (vt.mode === 'cash' ? '<div class="small">Cash reçu (laisse vide = le total)</div><input id="vtRecu" type="number" inputmode="numeric" value="' + esc(vt.recu) + '" placeholder="' + tot + '">'
       : vt.mode === 'mix' ? '<div class="small">Partie cash reçue ($) — le reste en EMT</div><input id="vtCash" type="number" inputmode="numeric" value="' + esc(vt.cash) + '">' : '') +
@@ -4686,7 +4686,7 @@ document.addEventListener('click', async (e) => {
   const fail = (x) => { vt.err = x; renderSoiree(); };
   if (!s || s.statut !== 'ouverte') return fail('Ta soirée doit être ouverte.');
   if (!client) return fail('Écris le nom du client.');
-  if (!(L >= 0 && XL >= 0 && L + XL > 0)) return fail('Mets au moins 1 L ou 1 XL.');
+  if (!(L >= 0 && XL >= 0 && L + XL > 0)) return fail('Mets au moins 1 L ou 1 XXL.');
   const test = isTestName(client), mine = st(me.mid), qL = myCmds.reduce((a, x) => a + (x.L || 0), 0), qXL = myCmds.reduce((a, x) => a + (x.XL || 0), 0);
   if (!test && (L + qL > (mine.L || 0) || XL + qXL > (mine.XL || 0))) return fail('Pas assez de stock sur toi (' + qty(mine) + (qL + qXL ? ', avec ta file' : '') + ').');
   const mode = vt.mode, cashPart = Math.round(Number(vt.cash) || 0);
@@ -4951,7 +4951,7 @@ async function detteSweep() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 128;
+const APP_V = 129;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
@@ -5204,7 +5204,7 @@ function drawLh() {
   const sr = {}; (lh.rm.rmA.concat(lh.rm.rmB)).forEach((r) => { if (sr[r.id] || !inP({ t: tsMs(r.le) })) return; sr[r.id] = 1; if (r.de === mid && r.statut === 'recue') cashOut += r.montant || 0; });
   const cur = st(mid) || {};
   const box = (lab, v) => '<div style="background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:8px"><div class="small" style="font-size:10px">' + lab + '</div><b>' + v + '</b></div>';
-  h += '<div class="card"><div class="label">Résumé</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">' + box('Stock reçu', recL + ' L · ' + recXL + ' XL') + box('Sur lui maintenant', team[mid] && stocks[mid] ? qty(cur) : '—') +
+  h += '<div class="card"><div class="label">Résumé</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">' + box('Stock reçu', recL + ' L · ' + recXL + ' XXL') + box('Sur lui maintenant', team[mid] && stocks[mid] ? qty(cur) : '—') +
     box('Cash remis au dispatch', money(cashOut)) + box('Livraisons', evs.filter((e) => e.k === 'cmd' && e.ic === '🛒').length) + '</div></div>';
   const list = evs.filter((e) => lh.f === 'tout' || e.k === lh.f || (lh.f === 'stock' && e.k === 'soir'));
   if (!list.length) h += '<div class="card small">Rien à montrer.</div>';
@@ -5464,7 +5464,7 @@ function v72BindSheet(box) {
     if (x === 'annuler') { try { await v72Up(doc(db, 'commandes', c.id), { demStatut: 'annulee' }); v72.sel = null; } catch (e) { v72.err = msg(e); } return v72Hist(); }
     if (x === 'envoyer') {
       const d = v72.dem, tot = totNow(c, d.L, d.XL), cash = Math.round(Number(d.cash) || 0), why = String(d.why || '').trim();
-      if (d.L + d.XL <= 0) { v72.err = 'Il faut au moins 1 L ou 1 XL.'; return v72Hist(); }
+      if (d.L + d.XL <= 0) { v72.err = 'Il faut au moins 1 L ou 1 XXL.'; return v72Hist(); }
       if (!why) { v72.err = 'Écris pourquoi.'; return v72Hist(); }
       if (d.mode === 'cash' && cash < 1) { v72.err = 'Écris le cash reçu.'; return v72Hist(); }
       if (d.mode === 'mix' && !(cash > 0 && cash < tot)) { v72.err = 'Le cash doit être entre 1 et ' + (tot - 1) + ' $.'; return v72Hist(); }
@@ -5485,7 +5485,7 @@ function v72BindSheet(box) {
 function v72Stock() {
   const box = $('tabMstock'); if (!box || !me) return;
   const st = v72.st || { L: 0, XL: 0 }, att = v72.tr.find((t) => t.statut === 'attente');
-  let h = '<div class="card"><div class="label">Sur toi</div><div class="stock"><div><b>' + (st.L || 0) + '</b>L</div><div><b>' + (st.XL || 0) + '</b>XL</div></div>' + (dkN(st) ? '<div class="small" style="text-align:center;color:#d8b4fe;margin-top:8px">🍾 ' + esc(dkTxt(st)) + '</div>' : '') + '</div>';
+  let h = '<div class="card"><div class="label">Sur toi</div><div class="stock"><div><b>' + (st.L || 0) + '</b>L</div><div><b>' + (st.XL || 0) + '</b>XXL</div></div>' + (dkN(st) ? '<div class="small" style="text-align:center;color:#d8b4fe;margin-top:8px">🍾 ' + esc(dkTxt(st)) + '</div>' : '') + '</div>';
   if (att) h += '<div class="card alert"><b>⏳ ' + qty(att) + (att.vers === 'proprietaire' ? ' à ' + OWNER : ' au dispatch') + '</b><div class="small" style="margin:4px 0 8px">attend que ' + (att.vers === 'proprietaire' ? OWNER : 'le dispatch') + ' accepte · le stock reste à toi d’ici là</div><button class="btn ghost" data-v72s="annuler">Annuler</button></div>';
   else if (!v72.give) h += '<button class="btn" data-v72s="ouvrir" style="margin-bottom:12px">📦 Donner du stock</button>';
   if (v72.give && !att) {
@@ -5518,7 +5518,7 @@ function v72Stock() {
     if (x === 'fermer') { v72.give = null; return v72Stock(); }
     if (x === 'annuler' && att) { try { await v72Up(doc(db, 'transferts', att.id), { statut: 'annule', annuleLe: serverTimestamp() }); } catch (e) { v72.err = msg(e); } return v72Stock(); }
     if (x === 'envoyer') {
-      const g = v72.give; if (g.L + g.XL + dkN(g) <= 0) { v72.err = 'Choisis au moins 1 L, 1 XL ou 1 drink.'; return v72Stock(); }
+      const g = v72.give; if (g.L + g.XL + dkN(g) <= 0) { v72.err = 'Choisis au moins 1 L, 1 XXL ou 1 drink.'; return v72Stock(); }
       if (g.L > (st.L || 0) || g.XL > (st.XL || 0) || DK.some((k) => (g[k] || 0) > (st[k] || 0))) { v72.err = 'Tu n’as pas autant de stock.'; return v72Stock(); }
       v72.busy = true; v72Stock();
       try {
@@ -5947,7 +5947,7 @@ function parseMongo(t) {
   if (need.length) return { err: 'Il manque : ' + need.join(', ') + '. Rien n’a été créé.' };
   const n = (x) => (/^\d+$/.test(x) ? Number(x) : NaN);
   const L = n(f.L), XL = n(f.XL), tot = Number(String(f.TOTAL).replace(/[$\s]/g, '').replace(',', '.'));
-  if (isNaN(L) || isNaN(XL) || L + XL < 1 || L > 50 || XL > 50) return { err: 'L et XL doivent être des nombres entiers (au moins 1 en tout).' };
+  if (isNaN(L) || isNaN(XL) || L + XL < 1 || L > 50 || XL > 50) return { err: 'L et XXL doivent être des nombres entiers (au moins 1 en tout).' };
   if (!(tot > 0) || tot > 100000 || Math.round(tot) !== tot) return { err: 'TOTAL doit être un montant entier en $.' };
   const cmd = siteCmdId(f.CMD); if (!cmd) return { err: 'CMD invalide.' };
   const pm = String(f.PAIE).trim(), up = pm.toUpperCase();
@@ -5986,7 +5986,7 @@ function drawSite() {
     const pay = p.mode === 'cash' ? '💵 Cash à encaisser : <b>' + money(p.tot) + '</b>' : '<span style="color:#86efac;font-weight:700">✓ déjà payé (' + (p.mode === 'cry' ? 'ETH' : 'EMT') + ')</span>' + (p.ref ? '<br><span class="small">réf. ' + esc(p.ref) + '</span>' : '');
     const adr = SITE.hit ? esc(SITE.hit.l1 + ', ' + SITE.hit.l2) + ' <span style="color:#86efac">✓</span>' : '<span style="color:#fbbf24">⚠️ adresse pas trouvée sur la carte — choisis ci-dessous</span>';
     h += '<div style="background:#1f2937;border-radius:12px;padding:10px;margin-top:10px">' + R('Commande site', '<b>' + esc(p.cmd) + '</b>') + R('Client', esc(p.client) + (p.tel ? ' · ' + esc(p.tel) : '')) + R('Adresse', adr) +
-      R('Quantité', '<b>' + esc([p.L ? p.L + ' L' : '', p.XL ? p.XL + ' XL' : ''].filter(Boolean).join(' + ')) + '</b>') + R('Total (prix du site)', '<b>' + money(p.tot) + '</b>') + R('Paiement', pay) + (p.note ? R('Note', esc(p.note)) : '') + R('Livreur', '🧪 ' + esc(siteMids().map((m) => nomDe(m)).join(', ') || '—') + ' seulement') + '</div>';
+      R('Quantité', '<b>' + esc([p.L ? p.L + ' L' : '', p.XL ? p.XL + ' XXL' : ''].filter(Boolean).join(' + ')) + '</b>') + R('Total (prix du site)', '<b>' + money(p.tot) + '</b>') + R('Paiement', pay) + (p.note ? R('Note', esc(p.note)) : '') + R('Livreur', '🧪 ' + esc(siteMids().map((m) => nomDe(m)).join(', ') || '—') + ' seulement') + '</div>';
     if (!SITE.hit && SITE.sugs.length) h += '<div class="label" style="margin-top:8px">Choisis l’adresse</div>' + SITE.sugs.slice(0, 4).map((x, i) => '<button class="btn ghost sm" style="display:block;width:100%;margin-top:4px;text-align:left" data-ssug="' + i + '">' + esc(x.l1) + '<br><span class="small">' + esc(x.l2) + '</span></button>').join('');
     h += '<button class="btn ok big" id="siteGo" style="margin-top:10px"' + (SITE.hit && !SITE.busy ? '' : ' disabled') + '>' + (SITE.busy ? '…' : '✅ Créer la commande') + '</button>';
   }
@@ -6109,7 +6109,7 @@ function xtHtml(c) {
     const can = n && !XT.busy && (XT.mode === 'int' || XT.mode === 'cry' || (XT.mode === 'cash' && XT.ram));
     const lbl = XT.busy ? '…' : !n ? 'Choisis la quantité' : !XT.mode ? 'Choisis le paiement' : XT.mode === 'cash' ? (XT.ram ? '✅ Ajouter' : 'Coche « j’ai ramassé »') : '📨 Envoyer au dispatch';
     return '<div class="lvQ" style="margin-top:8px">Il ajoute :</div>' + ctr('L') + ctr('XL') +
-      '<div class="small" style="text-align:center">Sur toi (sans cette commande) : ' + left.L + ' L · ' + left.XL + ' XL</div>' +
+      '<div class="small" style="text-align:center">Sur toi (sans cette commande) : ' + left.L + ' L · ' + left.XL + ' XXL</div>' +
       (n ? '<div style="background:#3a1517;border:2px solid #dc2626;border-radius:14px;padding:10px;text-align:center;margin-top:8px"><div style="font-size:13px;font-weight:800;color:#fca5a5">À RAMASSER</div><div style="font-size:40px;font-weight:900;color:#fecaca;line-height:1.1">' + money(tot) + '</div></div>' : '') +
       (n ? '<div class="small" style="text-align:center;margin-top:8px">Il paie comment ?</div>' + seg : '') + ram +
       '<div class="err" style="text-align:center">' + esc(XT.err) + '</div>' +
@@ -6148,7 +6148,7 @@ document.addEventListener('click', async (e) => {
   if (a[0] !== 'go' || XT.busy) return;
   if (!XT.mode || (XT.mode === 'cash' && !XT.ram)) return; // v121 : paiement choisi + « j'ai ramassé » obligatoires
   const L = XT.L, XL = XT.XL, left = xtLeft(c);
-  if (!(L + XL > 0)) { XT.err = 'Mets au moins 1 L ou 1 XL.'; return rr(); }
+  if (!(L + XL > 0)) { XT.err = 'Mets au moins 1 L ou 1 XXL.'; return rr(); }
   if (L > left.L || XL > left.XL) { XT.err = 'Pas assez de stock sur toi.'; return rr(); }
   XT.busy = true; rr();
   try {
@@ -6710,3 +6710,10 @@ async function v92Promo(b, c) {
   ex.slice(1).forEach((x) => b.update(doc(db, 'commandes', x.id), { extraDe: p.id }));
   return true;
 }
+
+// v129 : « XL » s'affiche « XXL » partout (Wayne n'a plus que des XXL, 240 $). Les données gardent le nom XL (stock, historique, site).
+// Les textes fixes ont été changés directement ; ce filet attrape les étiquettes faites avec une variable (boutons − / +, pastilles…).
+const XXL_RE = /(^|[^A-Za-z0-9_])XL(?![A-Za-z0-9_])/g;
+function xxlNode(n) { const p = n.parentNode && n.parentNode.nodeName; if (p === 'SCRIPT' || p === 'STYLE' || p === 'TEXTAREA') return; const v = n.nodeValue; if (v && v.indexOf('XL') >= 0) { const w = v.replace(XXL_RE, '$1XXL'); if (w !== v) n.nodeValue = w; } }
+function xxlFix(root) { if (!root) return; if (root.nodeType === 3) return xxlNode(root); if (root.nodeType !== 1) return; const t = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); let n; while ((n = t.nextNode())) xxlNode(n); }
+try { xxlFix(document.body); new MutationObserver((ms) => ms.forEach((m) => { if (m.type === 'characterData') xxlNode(m.target); else m.addedNodes.forEach(xxlFix); })).observe(document.body, { childList: true, subtree: true, characterData: true }); } catch (e) {}
