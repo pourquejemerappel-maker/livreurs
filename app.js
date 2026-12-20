@@ -3807,7 +3807,7 @@ function bindUber(s) {
 // =====================================================================
 // Annuler : commande « annulee » (annuleTest), ne compte plus nulle part ; le stock retourne chez le livreur ; son compteur baisse de 1.
 // Ajuster : nouvelles quantités / cash reçu ; la différence de stock retourne chez le livreur (ou est enlevée) ; à encaisser suit le prix si c'était du cash.
-const hx = { open: null, edit: null, mode: null, L: 0, XL: 0, cash: 0, busy: false, err: '' };
+const hx = { open: null, edit: null, mode: null, L: 0, XL: 0, CASAR: 0, GRE: 0, R1800: 0, cash: 0, busy: false, err: '' };
 function histoTotals() { // v43 : en bas, petit, s'ouvre au toucher
   const T = { cash: 0, int: 0, cry: 0, no: 0, coins: {}, n: 0, reste: 0 };
   (hs.rows || []).forEach((c) => { const q = payOf(c); T.cash += q.cash; T.int += q.int; T.cry += q.cry; T.no += q.no || 0; if (q.cry) T.coins[q.coin || '?'] = (T.coins[q.coin || '?'] || 0) + q.cry; });
@@ -3910,11 +3910,11 @@ function histoPeople() {
       if (hx.edit !== c.id) { h += '<div ' + (owner ? 'data-he="' + c.id + '" ' : '') + 'style="padding:10px 14px;border-top:1px solid var(--line);display:flex;gap:8px;align-items:center' + (owner ? ';cursor:pointer' : '') + '">' + line + '</div>'; return; }
       h += '<div style="padding:10px 14px;border-top:1px solid var(--line);background:var(--card2)"><div style="display:flex">' + line + '</div>' +
         '<div class="small" style="margin-top:4px">Cash reçu ' + money(cash) + (cash > enc ? ' (pourboire ' + money(cash - enc) + ')' : '') + (c.paie != null ? ' · paie ' + money(c.paie) : '') + '</div>' +
-        '<div class="seg" style="margin:10px 0">' + [['pay', 'Paiement'], ['adj', 'Ajuster L / XXL'], ['ann', 'Annuler (test)']].map((x) => '<button data-hm2="' + x[0] + '" class="' + (hx.mode === x[0] ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div>';
+        '<div class="seg" style="margin:10px 0">' + [['pay', 'Paiement'], ['adj', 'Ajuster les quantités'], ['ann', 'Annuler (test)']].map((x) => '<button data-hm2="' + x[0] + '" class="' + (hx.mode === x[0] ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div>';
       if (hx.mode === 'pay') h += payEditHtml(c);
-      if (hx.mode === 'adj') h += '<div style="display:flex;gap:8px"><div style="flex:1"><div class="small">L</div><input id="hxL" type="number" inputmode="numeric" min="0" value="' + hx.L + '"></div><div style="flex:1"><div class="small">XXL</div><input id="hxXL" type="number" inputmode="numeric" min="0" value="' + hx.XL + '"></div></div>' +
+      if (hx.mode === 'adj') h += '<div style="display:flex;gap:8px"><div style="flex:1"><div class="small">L</div><input id="hxL" type="number" inputmode="numeric" min="0" value="' + hx.L + '"></div><div style="flex:1"><div class="small">XXL</div><input id="hxXL" type="number" inputmode="numeric" min="0" value="' + hx.XL + '"></div></div>' + '<div style="border:2px solid #facc15;border-radius:10px;padding:6px 8px;margin:6px 0;background:rgba(250,204,21,.05)"><div class="small">🍾 Bouteilles</div><div style="display:flex;gap:6px">' + DK.map((k) => '<div style="flex:1"><div class="small">' + DKN[k] + '</div><input id="hx' + k + '" type="number" inputmode="numeric" min="0" value="' + esc(hx[k] || 0) + '"></div>').join('') + '</div></div>' +
         '<div class="small">Cash reçu ($)</div><input id="hxCash" type="number" inputmode="numeric" min="0" value="' + hx.cash + '">' +
-        '<div class="small" style="margin:4px 0 8px">Si la quantité baisse, la différence retourne chez ' + nom + ' ; si elle monte, elle est enlevée de son stock.</div>' +
+        '<div class="small" style="margin:4px 0 8px">Si une quantité baisse, la différence retourne chez ' + nom + ' ; si elle monte, elle est enlevée de son stock (bouteilles aussi). Le total se recalcule.</div>' +
         '<div class="two"><button class="btn ghost sm" data-hx="1">Fermer</button><button class="btn ok sm" data-hsave="' + c.id + '"' + (hx.busy ? ' disabled' : '') + '>' + (hx.busy ? '…' : 'Enregistrer') + '</button></div>';
       if (hx.mode === 'ann') h += '<div class="banner b-no" style="text-align:left">Annuler la livraison ' + (i + 1) + ' (' + esc(c.client) + ') ?<div class="small" style="color:inherit;margin-top:6px;line-height:1.6">📦 ' + esc(qtyTxt(c)) + ' retourne chez ' + nom +
         '<br>💵 ' + money(cash) + ' cash enlevé' + (c.paie != null ? '<br>💸 paie ' + money(c.paie) + ' enlevée' : '') + '<br>🔢 ne compte plus comme livraison</div></div>' +
@@ -3932,12 +3932,12 @@ function bindHistoPeople() {
   const box = $('histo'); if (!box) return;
   const C = (id) => (hs.all || []).find((x) => x.id === id);
   box.querySelectorAll('[data-hp]').forEach((el) => { el.onclick = () => { hx.open = hx.open === el.dataset.hp ? null : el.dataset.hp; hx.edit = null; drawHisto(); }; });
-  box.querySelectorAll('[data-he]').forEach((el) => { el.onclick = (ev) => { if (ev && ev.stopPropagation) ev.stopPropagation(); if (ev && ev.target.closest && ev.target.closest('[data-nrok],[data-nrc],[data-nrbox]')) return; const c = C(el.dataset.he); if (!c) return; Object.assign(hx, { edit: c.id, mode: 'pay', L: c.L || 0, XL: c.XL || 0, cash: Number(c.cashRecu) || 0, err: '' }); payInit(c); drawHisto(); }; });
+  box.querySelectorAll('[data-he]').forEach((el) => { el.onclick = (ev) => { if (ev && ev.stopPropagation) ev.stopPropagation(); if (ev && ev.target.closest && ev.target.closest('[data-nrok],[data-nrc],[data-nrbox]')) return; const c = C(el.dataset.he); if (!c) return; Object.assign(hx, { edit: c.id, mode: 'pay', L: c.L || 0, XL: c.XL || 0, CASAR: c.CASAR || 0, GRE: c.GRE || 0, R1800: c.R1800 || 0, cash: Number(c.cashRecu) || 0, err: '' }); payInit(c); drawHisto(); }; });
   box.querySelectorAll('[data-hm2]').forEach((el) => { el.onclick = () => { hx.mode = el.dataset.hm2; hx.err = ''; drawHisto(); }; });
   box.querySelectorAll('[data-hdet]').forEach((el) => { el.onclick = (ev) => { if (ev && ev.target.closest && ev.target.closest('[data-nrok],[data-nrc],[data-nrbox],[data-nrnom],[data-nrgo],[data-nrx],input,button')) return; hx.det = hx.det === el.dataset.hdet ? null : el.dataset.hdet; drawHisto(); }; });
   box.querySelectorAll('[data-hann2]').forEach((el) => { el.onclick = () => { hs.anOpen = !hs.anOpen; drawHisto(); }; });
   box.querySelectorAll('[data-hx]').forEach((el) => { el.onclick = () => { hx.edit = null; hx.mode = null; drawHisto(); }; });
-  [['hxL', 'L'], ['hxXL', 'XL'], ['hxCash', 'cash']].forEach(([id, k]) => { if ($(id)) $(id).oninput = (e) => { hx[k] = e.target.value; }; });
+  [['hxL', 'L'], ['hxXL', 'XL'], ['hxCash', 'cash']].concat(DK.map((k) => ['hx' + k, k])).forEach(([id, k]) => { if ($(id)) $(id).oninput = (e) => { hx[k] = e.target.value; }; });
   const run = async (fn) => { if (hx.busy || !canEditH()) return; hx.busy = true; hx.err = ''; drawHisto();
     try { await fn(); hx.edit = null; hx.mode = null; hx.busy = false; await loadHisto(); } catch (e) { hx.busy = false; hx.err = msg(e); drawHisto(); } };
   bindPayEdit(C, run);
@@ -3953,23 +3953,30 @@ function bindHistoPeople() {
     await bt.commit(); }); }; });
   box.querySelectorAll('[data-hsave]').forEach((el) => { el.onclick = () => { const c = C(el.dataset.hsave); if (!c) return;
     const L = Math.round(Number(hx.L)), XL = Math.round(Number(hx.XL)), cash = Math.round(Number(hx.cash));
-    if (!(L >= 0 && XL >= 0 && L + XL > 0)) { hx.err = 'Mets au moins 1 L ou 1 XXL (sinon, annule la livraison).'; return drawHisto(); }
+    const nk = {}; DK.forEach((k) => { nk[k] = Math.round(Number(hx[k]) || 0); });
+    if (DK.some((k) => !(nk[k] >= 0))) { hx.err = 'Les bouteilles ne peuvent pas être négatives.'; return drawHisto(); }
+    const nkS = DK.reduce((a, k) => a + nk[k], 0);
+    if (!(L >= 0 && XL >= 0 && L + XL + nkS > 0)) { hx.err = 'Mets au moins 1 produit (sinon, annule la livraison).'; return drawHisto(); }
     if (!(cash >= 0)) { hx.err = 'Écris le cash reçu.'; return drawHisto(); }
     if (c.livreur) { const have = st(c.livreur), needL = L - (c.L || 0), needXL = XL - (c.XL || 0);
-      if ((needL > 0 && needL > (have.L || 0)) || (needXL > 0 && needXL > (have.XL || 0))) { hx.err = nomDe(c.livreur) + ' n’a pas assez de stock pour ça (il a ' + qty(have) + '). Donne-lui du stock d’abord.'; return drawHisto(); } }
+      if ((needL > 0 && needL > (have.L || 0)) || (needXL > 0 && needXL > (have.XL || 0)) || DK.some((k) => nk[k] - (c[k] || 0) > 0 && nk[k] - (c[k] || 0) > (have[k] || 0))) { hx.err = nomDe(c.livreur) + ' n’a pas assez de stock pour ça (il a ' + qty(have) + '). Donne-lui du stock d’abord.'; return drawHisto(); } }
     run(async () => {
       const dL = (c.L || 0) - L, dXL = (c.XL || 0) - XL, bt = writeBatch(db);
-      const pr = prive[c.id] || null, pL = (pr && pr.prixL) || cfg.prixL, pXL = (pr && pr.prixXL) || cfg.prixXL, dPrix = -(dL * pL + dXL * pXL);
+      const dk = {}; DK.forEach((k) => { dk[k] = (c[k] || 0) - nk[k]; }); const dkAny = DK.some((k) => dk[k]);
+      const pr = prive[c.id] || null, pL = (pr && pr.prixL) || cfg.prixL, pXL = (pr && pr.prixXL) || cfg.prixXL, dPrix = -(dL * pL + dXL * pXL + DK.reduce((a, k) => a + dk[k] * DKP[k], 0));
       const d = { L, XL, cashRecu: cash, ajusteLe: serverTimestamp(), ajustePar: myMid() };
+      DK.forEach((k) => { if (nk[k] || c[k]) d[k] = nk[k]; });
       if ((c.encaisser || 0) > 0 && dPrix) d.encaisser = Math.max(0, (c.encaisser || 0) + dPrix);
       bt.update(doc(db, 'commandes', c.id), d);
-      if (dL || dXL) {
+      if (dL || dXL || dkAny) {
         if (c.livreur) {
-          bt.set(doc(db, 'stocks', c.livreur), { L: increment(dL), XL: increment(dXL) }, { merge: true });
+          bt.set(doc(db, 'stocks', c.livreur), Object.assign({ L: increment(dL), XL: increment(dXL) }, dkInc(dk, 1)), { merge: true });
           // Un mouvement par sens : ce qui retourne chez le livreur, ce qui est enlevé de son stock.
           const back = { L: Math.max(0, dL), XL: Math.max(0, dXL) }, out = { L: Math.max(0, -dL), XL: Math.max(0, -dXL) };
-          if (back.L + back.XL) bt.set(doc(collection(db, 'mouvements')), { de: 'ajustement', vers: c.livreur, L: back.L, XL: back.XL, type: 'ajustement', client: c.client || '', cmd: c.id, par: myMid(), le: serverTimestamp() });
-          if (out.L + out.XL) bt.set(doc(collection(db, 'mouvements')), { de: c.livreur, vers: 'ajustement', L: out.L, XL: out.XL, type: 'ajustement', client: c.client || '', cmd: c.id, par: myMid(), le: serverTimestamp() });
+          DK.forEach((k) => { back[k] = Math.max(0, dk[k]); out[k] = Math.max(0, -dk[k]); });
+          const sm = (o) => o.L + o.XL + DK.reduce((a, k) => a + o[k], 0);
+          if (sm(back)) bt.set(doc(collection(db, 'mouvements')), { ...dkPick(back), de: 'ajustement', vers: c.livreur, L: back.L, XL: back.XL, type: 'ajustement', client: c.client || '', cmd: c.id, par: myMid(), le: serverTimestamp() });
+          if (sm(out)) bt.set(doc(collection(db, 'mouvements')), { ...dkPick(out), de: c.livreur, vers: 'ajustement', L: out.L, XL: out.XL, type: 'ajustement', client: c.client || '', cmd: c.id, par: myMid(), le: serverTimestamp() });
         }
         try { const sp = await getDoc(doc(db, 'cmdPrive', c.id)); if (sp.exists()) bt.update(doc(db, 'cmdPrive', c.id), { total: (sp.data().total || 0) + dPrix }); } catch (e) {}
       }
@@ -4293,7 +4300,7 @@ async function lpAct(c, a) {
 //       que ça compte (stock, trésorerie, paie). Et : un changement de paiement qui donne PLUS de cash
 //       au livreur (EMT → cash…) doit être confirmé par lui.
 // =====================================================================
-const ad = { open: false, mid: null, client: '', L: 0, XL: 0, mode: 'cash', cash: '', rest: 'int', coin: null, autre: '', heure: '', date: '', err: '', busy: false };
+const ad = { open: false, mid: null, client: '', L: 0, XL: 0, CASAR: 0, GRE: 0, R1800: 0, mode: 'cash', cash: '', rest: 'int', coin: null, autre: '', heure: '', date: '', err: '', busy: false };
 const av = { list: [], busy: false, err: '' };
 function addNote(c, nom, who) {
   const r = (t, col) => '<div class="small" style="text-align:right' + (col ? ';color:' + col : '') + '">' + t + '</div>';
@@ -4317,7 +4324,7 @@ function addMids() {
   return Object.keys(team).filter((id) => { const p = team[id]; return p && p.actif && (['livreur', 'limite'].includes(p.role) || p.livre || p.uber); })
     .sort((a, b) => nomDe(a).localeCompare(nomDe(b)));
 }
-function addTotal() { return (Number(ad.L) || 0) * cfg.prixL + (Number(ad.XL) || 0) * cfg.prixXL; }
+function addTotal() { return (Number(ad.L) || 0) * cfg.prixL + (Number(ad.XL) || 0) * cfg.prixXL + DK.reduce((a, k) => a + (Math.round(Number(ad[k]) || 0)) * DKP[k], 0); }
 function addHtml() {
   if (!isDispatcher()) return '';
   if (!ad.open) return '<button class="btn ghost" id="adOpen" style="margin-bottom:12px">➕ Ajouter une commande</button>';
@@ -4326,7 +4333,7 @@ function addHtml() {
   let h = '<div class="card" style="border:2px solid #f5b301"><div style="font-weight:800;font-size:17px;margin-bottom:8px">➕ Ajouter une commande</div>' +
     '<div class="small">Livreur</div>' + seg(addMids().map((id) => [id, nomDe(id)]), ad.mid, 'data-amid') +
     '<div class="small" style="margin-top:6px">Client</div><input id="adClient" value="' + esc(ad.client) + '" placeholder="Nom du client" maxlength="60">' +
-    '<div style="display:flex;gap:8px"><div style="flex:1"><div class="small">L</div><input id="adL" type="number" inputmode="numeric" min="0" value="' + esc(ad.L) + '"></div><div style="flex:1"><div class="small">XXL</div><input id="adXL" type="number" inputmode="numeric" min="0" value="' + esc(ad.XL) + '"></div></div>' +
+    '<div style="display:flex;gap:8px"><div style="flex:1"><div class="small">L</div><input id="adL" type="number" inputmode="numeric" min="0" value="' + esc(ad.L) + '"></div><div style="flex:1"><div class="small">XXL</div><input id="adXL" type="number" inputmode="numeric" min="0" value="' + esc(ad.XL) + '"></div></div>' + '<div style="border:2px solid #facc15;border-radius:10px;padding:6px 8px;margin:6px 0;background:rgba(250,204,21,.05)"><div class="small">🍾 Bouteilles</div><div style="display:flex;gap:6px">' + DK.map((k) => '<div style="flex:1"><div class="small">' + DKN[k] + '</div><input id="ad' + k + '" type="number" inputmode="numeric" min="0" value="' + esc(ad[k] || 0) + '"></div>').join('') + '</div></div>' +
     '<div class="small">Paiement · total <b id="adTot" style="color:var(--text)">' + money(tot) + '</b></div>' + seg([['cash', '🔵 Cash'], ['int', '🟡 EMT'], ['cry', '🟣 Crypto'], ['mix', 'Mélange']], ad.mode, 'data-amo');
   if (ad.mode === 'mix') h += '<div class="small" style="margin-top:6px">Partie cash ($)</div><input id="adCash" type="number" inputmode="numeric" value="' + esc(ad.cash) + '"><div class="small">Le reste en :</div>' + seg([['int', '🟡 EMT'], ['cry', '🟣 Crypto']], ad.rest, 'data-are');
   if (needC) h += '<div class="small" style="margin-top:6px"><b style="color:var(--text)">Quelle crypto ?</b> (obligatoire)</div>' + seg(COINS, ad.coin, 'data-aco') + (ad.coin === 'autre' ? '<input id="adAutre" placeholder="Laquelle ? (ex. LTC)" value="' + esc(ad.autre) + '">' : '');
@@ -4338,9 +4345,9 @@ function addHtml() {
 }
 function bindAdd() {
   const box = $('histo'); if (!box) return;
-  const keep = () => { ['adClient', 'client', 'adL', 'L', 'adXL', 'XL', 'adCash', 'cash', 'adAutre', 'autre', 'adDate', 'date', 'adHeure', 'heure'].reduce((a, k, i, arr) => { if (i % 2 === 0 && $(k)) ad[arr[i + 1]] = $(k).value; return a; }, 0); };
+  const keep = () => { ['adClient', 'client', 'adL', 'L', 'adXL', 'XL', 'adCash', 'cash', 'adAutre', 'autre', 'adDate', 'date', 'adHeure', 'heure'].concat(...DK.map((k) => ['ad' + k, k])).reduce((a, k, i, arr) => { if (i % 2 === 0 && $(k)) ad[arr[i + 1]] = $(k).value; return a; }, 0); };
   if ($('adOpen')) $('adOpen').onclick = () => { const [a] = histoRange(); const d = new Date(a.getTime() - a.getTimezoneOffset() * 60000);
-    Object.assign(ad, { open: true, mid: ad.mid || hx.open || null, client: '', L: 0, XL: 0, mode: 'cash', cash: '', rest: 'int', coin: null, autre: '', heure: '', date: d.toISOString().slice(0, 10), err: '' }); drawHisto();
+    Object.assign(ad, { open: true, mid: ad.mid || hx.open || null, client: '', L: 0, XL: 0, CASAR: 0, GRE: 0, R1800: 0, mode: 'cash', cash: '', rest: 'int', coin: null, autre: '', heure: '', date: d.toISOString().slice(0, 10), err: '' }); drawHisto();
     setTimeout(() => { const el = $('adClient'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 50); };
   if (!ad.open) return;
   const re = (k, v) => { keep(); ad[k] = v; ad.err = ''; drawHisto(); };
@@ -4348,15 +4355,17 @@ function bindAdd() {
   box.querySelectorAll('[data-amo]').forEach((el) => { el.onclick = () => re('mode', el.dataset.amo); });
   box.querySelectorAll('[data-are]').forEach((el) => { el.onclick = () => re('rest', el.dataset.are); });
   box.querySelectorAll('[data-aco]').forEach((el) => { el.onclick = () => re('coin', el.dataset.aco); });
-  ['adL', 'adXL'].forEach((id) => { if ($(id)) $(id).oninput = () => { keep(); if ($('adTot')) $('adTot').textContent = money(addTotal()); }; });
+  ['adL', 'adXL'].concat(DK.map((k) => 'ad' + k)).forEach((id) => { if ($(id)) $(id).oninput = () => { keep(); if ($('adTot')) $('adTot').textContent = money(addTotal()); }; });
   $('adX').onclick = () => { ad.open = false; drawHisto(); };
   $('adGo').onclick = async () => {
     keep();
-    const L = Math.round(Number(ad.L) || 0), XL = Math.round(Number(ad.XL) || 0), tot = L * cfg.prixL + XL * cfg.prixXL, client = String(ad.client || '').trim();
+    const L = Math.round(Number(ad.L) || 0), XL = Math.round(Number(ad.XL) || 0), tot = addTotal(), client = String(ad.client || '').trim();
+    const nk = {}; DK.forEach((k) => { nk[k] = Math.round(Number(ad[k]) || 0); }); const nkS = DK.reduce((a, k) => a + nk[k], 0);
     const fail = (t) => { ad.err = t; drawHisto(); };
     if (!ad.mid) return fail('Choisis le livreur.');
     if (!client) return fail('Écris le nom du client.');
-    if (!(L >= 0 && XL >= 0 && L + XL > 0)) return fail('Mets au moins 1 L ou 1 XXL.');
+    if (DK.some((k) => !(nk[k] >= 0))) return fail('Les bouteilles ne peuvent pas être négatives.');
+    if (!(L >= 0 && XL >= 0 && L + XL + nkS > 0)) return fail('Mets au moins 1 produit.');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(ad.date || '') || !/^\d{1,2}:\d{2}$/.test(ad.heure || '')) return fail('Choisis la date et l’heure de la livraison.');
     const mode = ad.mode === 'mix' ? (ad.rest === 'cry' ? 'mixc' : 'mix') : ad.mode, needC = mode === 'cry' || mode === 'mixc';
     const coin = needC ? coinOf(ad.coin, ad.autre) : '';
@@ -4373,12 +4382,12 @@ function bindAdd() {
     ad.busy = true; ad.err = ''; drawHisto();
     try {
       const ref = doc(collection(db, 'commandes')), b = writeBatch(db);
-      b.set(ref, { client: client.slice(0, 60), adresse: '', L, XL, frais: 0, encaisser: enc, paieMode: mode, crypto: coin || null, paye: enc === 0, bloque: false,
+      b.set(ref, { client: client.slice(0, 60), adresse: '', L, XL, ...dkPick(nk), frais: 0, encaisser: enc, paieMode: mode, crypto: coin || null, paye: enc === 0, bloque: false,
         livreur: ad.mid, livreurNom: nomDe(ad.mid), statut: 'ajout', livreeLe: when, soiree, cashRecu: 0, aValider: true, ajout: true,
         ajoutPar: myMid(), ajoutNom: me.nom || OWNER, ajoutLe: serverTimestamp(), creeLe: serverTimestamp(), ...(test ? { test: true } : {}) });
       b.set(doc(db, 'cmdPrive', ref.id), { total: tot, mode, cash: enc, interac: mode === 'int' ? tot : mode === 'mix' ? tot - cashPart : 0, cryPart: mode === 'cry' ? tot : mode === 'mixc' ? tot - cashPart : 0, recu: true, crypto: coin || null });
       await b.commit();
-      notifyMsg(ad.mid, '➕ ' + (me.nom || OWNER) + ' ajoute une livraison : ' + client + ' · ' + qtyTxt({ L, XL }) + '. Ouvre l’app pour approuver.');
+      notifyMsg(ad.mid, '➕ ' + (me.nom || OWNER) + ' ajoute une livraison : ' + client + ' · ' + qtyTxt(Object.assign({ L, XL }, nk)) + '. Ouvre l’app pour approuver.');
       ad.open = false; ad.busy = false; hx.open = ad.mid; await loadHisto();
     } catch (e) { ad.busy = false; fail(msg(e)); }
   };
@@ -4951,7 +4960,7 @@ async function detteSweep() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 130;
+const APP_V = 131;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
