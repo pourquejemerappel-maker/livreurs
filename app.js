@@ -906,7 +906,7 @@ function nfParse(f) {
   const base = f.base != null ? f.base : (f.L || 0) * cfg.prixL + (f.XL || 0) * cfg.prixXL + dkTot(f), rab = f.rab ? f.rab.m : 0, need = Math.max(0, base - rab);
   const r = { cash: 0, emt: 0, cry: 0, pad: 0, recu: false, base, rab, need, sum: 0, frais: 0, manque: 0, mode: '', err: '', ok: false, empty: !txt.trim() };
   if (r.empty) { r.err = 'Écris comment le client paie (ex. 150 cash).'; return r; }
-  const toks = txt.replace(/\$/g, ' ').replace(/[,+;:/]/g, ' ').split(/\s+/).filter(Boolean), bad = [];
+  const toks = txt.replace(/\$/g, ' ').replace(/[,+;:/]/g, ' ').replace(/(\d)([a-z])/g, '$1 $2').replace(/([a-z])(\d)/g, '$1 $2').split(/\s+/).filter(Boolean), bad = []; // v132 : « 100cash200emt » aussi
   let num = null, rest = null;
   for (let i = 0; i < toks.length; i++) {
     const w = toks[i], m = w.match(/^(\d+)([a-z-]+)$/);
@@ -919,7 +919,7 @@ function nfParse(f) {
     if (k) { if (num != null) { r[k] += num; num = null; } else rest = k; continue; }
     bad.push(w);
   }
-  if (bad.length) { r.err = '❓ « ' + bad.join(' ') + ' » pas compris · mots reconnus : cash, emt, crypto, reçu, reste'; return r; }
+  if (bad.length) { r.err = '❓ « ' + bad.join(' ') + ' » pas compris · mots reconnus : cash, emt, crypto, reçu'; return r; }
   if (num != null) { r.err = 'Le ' + num + ' $, c’est cash, emt ou crypto ?'; return r; }
   if (rest) r[rest] += Math.max(0, need - (r.cash + r.emt + r.cry + r.pad));
   r.sum = r.cash + r.emt + r.cry + r.pad;
@@ -977,7 +977,7 @@ function nfPayHtml(f) {
   }
   if (r.ok) h += '<div class="small" style="margin:4px 0 8px;color:var(--cash);font-weight:700">✓ ' + r.sum + ' $' + (r.rab ? ' + ' + r.rab + ' $ rabais' : '') + ' = prix ' + qtyTxt(Object.assign({ L: f.L, XL: f.XL }, dkPick(f))) + ' (' + r.base + ' $)' + (r.frais ? ' · 🚗 +' + r.frais + ' $ de frais pour le livreur' : '') + '</div>';
   else if (!r.empty) h += '<div class="small" style="margin:4px 0 8px;color:var(--danger);font-weight:700">' + esc(r.err) + '</div>' + (r.manque && !f.rabOpen && !f.rab ? '<button class="btn ghost" type="button" id="nfRabOpen" style="border:2px solid #fb923c;color:#fdba74;margin-bottom:8px">🏷️ Faire un rabais</button>' : '');
-  else h += '<div class="small" style="margin:2px 0 8px">Mots : cash · emt · crypto · reçu · reste — ex. « 130 cash 20 emt », « emt recu »</div>';
+  else h += '<div class="small" style="margin:2px 0 8px">Mots : cash · emt · crypto · reçu — ex. « 130 cash 20 emt », « emt recu »</div>';
   return h;
 }
 function nfPayDraw(f) { nfSync(f); const v = $('nfPayV'); if (v) { v.innerHTML = nfPayHtml(f); nfPayBind(f); } drawAssign(); }
@@ -4126,7 +4126,7 @@ function payEditHtml(c) {
   const tot = payTotal(c);
   return '<div style="font-weight:800;margin-bottom:4px">Changer le paiement · total ' + money(tot) + '</div>' +
     '<input id="peTxt" value="' + esc(pe.txt || '') + '" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ex. 100 cash 50 emt recu" style="font-size:18px;font-weight:800">' +
-    '<div class="small">Mots : cash · emt · crypto · reçu · reste — ex. « 100 cash 30 emt 20 crypto recu »</div><div id="peV">' + peStatus(c) + '</div>' +
+    '<div class="small">Mots : cash · emt · crypto · reçu — ex. « 100 cash 30 emt 20 crypto recu »</div><div id="peV">' + peStatus(c) + '</div>' +
     '<div class="two" style="margin-top:8px"><button class="btn ghost sm" data-hx="1">Fermer</button><button class="btn ok sm" data-psave="' + c.id + '"' + (hx.busy ? ' disabled' : '') + '>' + (hx.busy ? '…' : 'Enregistrer') + '</button></div>';
 }
 function peBind(c) {
@@ -4300,7 +4300,7 @@ async function lpAct(c, a) {
 //       que ça compte (stock, trésorerie, paie). Et : un changement de paiement qui donne PLUS de cash
 //       au livreur (EMT → cash…) doit être confirmé par lui.
 // =====================================================================
-const ad = { open: false, mid: null, client: '', L: 0, XL: 0, CASAR: 0, GRE: 0, R1800: 0, mode: 'cash', cash: '', rest: 'int', coin: null, autre: '', heure: '', date: '', err: '', busy: false };
+const ad = { open: false, mid: null, client: '', L: 0, XL: 0, CASAR: 0, GRE: 0, R1800: 0, pay: '', mode: 'cash', cash: '', rest: 'int', coin: null, autre: '', heure: '', date: '', err: '', busy: false };
 const av = { list: [], busy: false, err: '' };
 function addNote(c, nom, who) {
   const r = (t, col) => '<div class="small" style="text-align:right' + (col ? ';color:' + col : '') + '">' + t + '</div>';
@@ -4324,19 +4324,31 @@ function addMids() {
   return Object.keys(team).filter((id) => { const p = team[id]; return p && p.actif && (['livreur', 'limite'].includes(p.role) || p.livre || p.uber); })
     .sort((a, b) => nomDe(a).localeCompare(nomDe(b)));
 }
+// v132 : paiement en une seule case (mêmes mots que « Créer une commande »), pas de choix de crypto.
+function adParse() { return nfParse({ payTxt: ad.pay, base: addTotal(), exact: true }); }
+function adStat() {
+  const r = adParse(); if (r.empty) return '';
+  let h = '<div style="margin:6px 0 2px">';
+  if (r.cash) h += nfChip('#1e3a5f', '#93c5fd', '💵 ' + r.cash + ' $ cash');
+  if (r.emt) h += nfChip('#4a3b12', '#fde68a', '📲 ' + r.emt + ' $ EMT');
+  if (r.cry) h += nfChip('#3b2350', '#c4b5fd', '🟣 ' + r.cry + ' $ crypto');
+  h += '</div>';
+  if (r.ok && r.pad) return h + '<div class="small" style="margin:4px 0;color:var(--danger);font-weight:700">PAD : pas ici.</div>';
+  return h + (r.ok ? '<div class="small" style="margin:4px 0;color:var(--cash);font-weight:700">✓ ' + r.sum + ' $ = total</div>' : '<div class="small" style="margin:4px 0;color:var(--danger);font-weight:700">' + esc(r.err) + '</div>');
+}
 function addTotal() { return (Number(ad.L) || 0) * cfg.prixL + (Number(ad.XL) || 0) * cfg.prixXL + DK.reduce((a, k) => a + (Math.round(Number(ad[k]) || 0)) * DKP[k], 0); }
 function addHtml() {
   if (!isDispatcher()) return '';
   if (!ad.open) return '<button class="btn ghost" id="adOpen" style="margin-bottom:12px">➕ Ajouter une commande</button>';
   const seg = (list, cur, attr) => '<div class="seg" style="margin:4px 0;flex-wrap:wrap">' + list.map((x) => '<button ' + attr + '="' + esc(x[0]) + '" class="' + (cur === x[0] ? 'on' : '') + '">' + esc(x[1]) + '</button>').join('') + '</div>';
-  const tot = addTotal(), needC = ad.mode === 'cry' || (ad.mode === 'mix' && ad.rest === 'cry');
+  const tot = addTotal();
   let h = '<div class="card" style="border:2px solid #f5b301"><div style="font-weight:800;font-size:17px;margin-bottom:8px">➕ Ajouter une commande</div>' +
     '<div class="small">Livreur</div>' + seg(addMids().map((id) => [id, nomDe(id)]), ad.mid, 'data-amid') +
     '<div class="small" style="margin-top:6px">Client</div><input id="adClient" value="' + esc(ad.client) + '" placeholder="Nom du client" maxlength="60">' +
     '<div style="display:flex;gap:8px"><div style="flex:1"><div class="small">L</div><input id="adL" type="number" inputmode="numeric" min="0" value="' + esc(ad.L) + '"></div><div style="flex:1"><div class="small">XXL</div><input id="adXL" type="number" inputmode="numeric" min="0" value="' + esc(ad.XL) + '"></div></div>' + '<div style="border:2px solid #facc15;border-radius:10px;padding:6px 8px;margin:6px 0;background:rgba(250,204,21,.05)"><div class="small">🍾 Bouteilles</div><div style="display:flex;gap:6px">' + DK.map((k) => '<div style="flex:1"><div class="small">' + DKN[k] + '</div><input id="ad' + k + '" type="number" inputmode="numeric" min="0" value="' + esc(ad[k] || 0) + '"></div>').join('') + '</div></div>' +
-    '<div class="small">Paiement · total <b id="adTot" style="color:var(--text)">' + money(tot) + '</b></div>' + seg([['cash', '🔵 Cash'], ['int', '🟡 EMT'], ['cry', '🟣 Crypto'], ['mix', 'Mélange']], ad.mode, 'data-amo');
-  if (ad.mode === 'mix') h += '<div class="small" style="margin-top:6px">Partie cash ($)</div><input id="adCash" type="number" inputmode="numeric" value="' + esc(ad.cash) + '"><div class="small">Le reste en :</div>' + seg([['int', '🟡 EMT'], ['cry', '🟣 Crypto']], ad.rest, 'data-are');
-  if (needC) h += '<div class="small" style="margin-top:6px"><b style="color:var(--text)">Quelle crypto ?</b> (obligatoire)</div>' + seg(COINS, ad.coin, 'data-aco') + (ad.coin === 'autre' ? '<input id="adAutre" placeholder="Laquelle ? (ex. LTC)" value="' + esc(ad.autre) + '">' : '');
+    '<div class="small">Paiement · total <b id="adTot" style="color:var(--text)">' + money(tot) + '</b></div>' +
+    '<input id="adPay" value="' + esc(ad.pay || '') + '" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ex. 150 cash · emt · 100 cash 50 emt" style="font-size:18px;font-weight:800">' +
+    '<div class="small">Mots : cash · emt · crypto</div><div id="adPayV">' + adStat() + '</div>';
   h += '<div style="display:flex;gap:8px;margin-top:6px"><div style="flex:1"><div class="small">Soirée du</div><input id="adDate" type="date" value="' + esc(ad.date) + '"></div><div style="flex:1"><div class="small"><b style="color:var(--text)">Heure de la livraison</b></div><input id="adHeure" type="time" value="' + esc(ad.heure) + '"></div></div>' +
     '<div class="small" style="line-height:1.5">Elle se place dans l’ordre selon l’heure (après minuit = même soirée). Le livreur doit approuver : ensuite le stock est enlevé, le cash va dans sa trésorerie et sa paie compte.</div>' +
     (ad.err ? '<div class="err">' + esc(ad.err) + '</div>' : '') +
@@ -4345,9 +4357,9 @@ function addHtml() {
 }
 function bindAdd() {
   const box = $('histo'); if (!box) return;
-  const keep = () => { ['adClient', 'client', 'adL', 'L', 'adXL', 'XL', 'adCash', 'cash', 'adAutre', 'autre', 'adDate', 'date', 'adHeure', 'heure'].concat(...DK.map((k) => ['ad' + k, k])).reduce((a, k, i, arr) => { if (i % 2 === 0 && $(k)) ad[arr[i + 1]] = $(k).value; return a; }, 0); };
+  const keep = () => { ['adClient', 'client', 'adL', 'L', 'adXL', 'XL', 'adCash', 'cash', 'adAutre', 'autre', 'adDate', 'date', 'adHeure', 'heure', 'adPay', 'pay'].concat(...DK.map((k) => ['ad' + k, k])).reduce((a, k, i, arr) => { if (i % 2 === 0 && $(k)) ad[arr[i + 1]] = $(k).value; return a; }, 0); };
   if ($('adOpen')) $('adOpen').onclick = () => { const [a] = histoRange(); const d = new Date(a.getTime() - a.getTimezoneOffset() * 60000);
-    Object.assign(ad, { open: true, mid: ad.mid || hx.open || null, client: '', L: 0, XL: 0, CASAR: 0, GRE: 0, R1800: 0, mode: 'cash', cash: '', rest: 'int', coin: null, autre: '', heure: '', date: d.toISOString().slice(0, 10), err: '' }); drawHisto();
+    Object.assign(ad, { open: true, mid: ad.mid || hx.open || null, client: '', L: 0, XL: 0, CASAR: 0, GRE: 0, R1800: 0, pay: '', mode: 'cash', cash: '', rest: 'int', coin: null, autre: '', heure: '', date: d.toISOString().slice(0, 10), err: '' }); drawHisto();
     setTimeout(() => { const el = $('adClient'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 50); };
   if (!ad.open) return;
   const re = (k, v) => { keep(); ad[k] = v; ad.err = ''; drawHisto(); };
@@ -4355,7 +4367,8 @@ function bindAdd() {
   box.querySelectorAll('[data-amo]').forEach((el) => { el.onclick = () => re('mode', el.dataset.amo); });
   box.querySelectorAll('[data-are]').forEach((el) => { el.onclick = () => re('rest', el.dataset.are); });
   box.querySelectorAll('[data-aco]').forEach((el) => { el.onclick = () => re('coin', el.dataset.aco); });
-  ['adL', 'adXL'].concat(DK.map((k) => 'ad' + k)).forEach((id) => { if ($(id)) $(id).oninput = () => { keep(); if ($('adTot')) $('adTot').textContent = money(addTotal()); }; });
+  const upd = () => { keep(); if ($('adTot')) $('adTot').textContent = money(addTotal()); if ($('adPayV')) $('adPayV').innerHTML = adStat(); };
+  ['adL', 'adXL', 'adPay'].concat(DK.map((k) => 'ad' + k)).forEach((id) => { if ($(id)) $(id).oninput = upd; });
   $('adX').onclick = () => { ad.open = false; drawHisto(); };
   $('adGo').onclick = async () => {
     keep();
@@ -4367,12 +4380,11 @@ function bindAdd() {
     if (DK.some((k) => !(nk[k] >= 0))) return fail('Les bouteilles ne peuvent pas être négatives.');
     if (!(L >= 0 && XL >= 0 && L + XL + nkS > 0)) return fail('Mets au moins 1 produit.');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(ad.date || '') || !/^\d{1,2}:\d{2}$/.test(ad.heure || '')) return fail('Choisis la date et l’heure de la livraison.');
-    const mode = ad.mode === 'mix' ? (ad.rest === 'cry' ? 'mixc' : 'mix') : ad.mode, needC = mode === 'cry' || mode === 'mixc';
-    const coin = needC ? coinOf(ad.coin, ad.autre) : '';
-    if (needC && !coin) return fail('Choisis la crypto (BTC, ETH…).');
-    const cashPart = Math.round(Number(ad.cash) || 0);
-    if ((mode === 'mix' || mode === 'mixc') && !(cashPart > 0 && cashPart < tot)) return fail('Écris la partie cash (entre 1 et ' + (tot - 1) + ' $).');
-    const enc = mode === 'cash' ? tot : mode === 'mix' || mode === 'mixc' ? cashPart : 0;
+    const P = adParse();
+    if (P.empty) return fail('Écris comment le client a payé (ex. 150 cash).');
+    if (!P.ok) return fail(P.err);
+    if (P.pad) return fail('PAD : pas ici.');
+    const mode = P.mode, coin = '', enc = P.cash;
     const [y, m, d] = ad.date.split('-').map(Number), [hh, mm] = ad.heure.split(':').map(Number);
     const when = new Date(y, m - 1, d, hh, mm); if (hh < 6) when.setDate(when.getDate() + 1); // après minuit = même soirée
     if (when.getTime() > Date.now() + 5 * 60000) return fail('L’heure est dans le futur.');
@@ -4385,7 +4397,7 @@ function bindAdd() {
       b.set(ref, { client: client.slice(0, 60), adresse: '', L, XL, ...dkPick(nk), frais: 0, encaisser: enc, paieMode: mode, crypto: coin || null, paye: enc === 0, bloque: false,
         livreur: ad.mid, livreurNom: nomDe(ad.mid), statut: 'ajout', livreeLe: when, soiree, cashRecu: 0, aValider: true, ajout: true,
         ajoutPar: myMid(), ajoutNom: me.nom || OWNER, ajoutLe: serverTimestamp(), creeLe: serverTimestamp(), ...(test ? { test: true } : {}) });
-      b.set(doc(db, 'cmdPrive', ref.id), { total: tot, mode, cash: enc, interac: mode === 'int' ? tot : mode === 'mix' ? tot - cashPart : 0, cryPart: mode === 'cry' ? tot : mode === 'mixc' ? tot - cashPart : 0, recu: true, crypto: coin || null });
+      b.set(doc(db, 'cmdPrive', ref.id), { total: tot, mode, cash: enc, interac: P.emt, cryPart: P.cry, recu: true, crypto: coin || null });
       await b.commit();
       notifyMsg(ad.mid, '➕ ' + (me.nom || OWNER) + ' ajoute une livraison : ' + client + ' · ' + qtyTxt(Object.assign({ L, XL }, nk)) + '. Ouvre l’app pour approuver.');
       ad.open = false; ad.busy = false; hx.open = ad.mid; await loadHisto();
@@ -4960,7 +4972,7 @@ async function detteSweep() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 131;
+const APP_V = 132;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
