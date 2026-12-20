@@ -4951,7 +4951,7 @@ async function detteSweep() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 129;
+const APP_V = 130;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
@@ -5403,7 +5403,8 @@ function v72Range() {
 }
 function v72Hist() {
   const box = $('tabMhist'); if (!box || !me) return;
-  const [a, b] = v72Range(), lim = soirStart().getTime() - 6 * 86400000;
+  v72.per = 'soir'; v72.day = Math.max(0, Math.min(1, v72.day)); // v130 : le livreur voit seulement ce soir et hier, sans totaux
+  const [a, b] = v72Range(), lim = soirStart().getTime() - 1 * 86400000;
   let list = v72.cmds.filter((c) => c.statut === 'livree' && !c.test).map((c) => Object.assign({ _t: tsMs(c.livreeLe) || tsMs(c.creeLe), _d: cmdDay(c) }, c)).filter((c) => c._d >= Math.max(a, lim) && c._d < b);
   const vMine = v72.cmds.filter((c) => c.statut === 'livree' && !c.test);
   const rq = (F0 => F0 === 'tout' || F0 === 'cash')(v72.f) ? (v72.rems || []).filter((r) => (r.statut === 'recue' || r.statut === 'attente') && remWho(r) === me.mid).filter((r) => { const k = remDayOf(tsMs(r.le), vMine); return k >= Math.max(a, lim) && k < b; }).sort((x, y) => tsMs(y.le) - tsMs(x.le)) : []; let rj = 0; // v75
@@ -5413,16 +5414,15 @@ function v72Hist() {
   const cash = list.reduce((s, c) => s + (Number(c.cashRecu) || 0), 0), paie = list.reduce((s, c) => s + (Number(c.paie) || 0), 0);
   const dLab = v72.per === 'sem' ? '7 derniers jours' : new Date(a).toLocaleDateString('fr-CA', { weekday: 'short', day: 'numeric', month: 'short' });
   const chip = (k, l) => '<button class="v72chip' + (v72.f === k ? ' on' : '') + '" data-v72f="' + k + '">' + l + '</button>';
-  let h = '<div class="card"><div style="display:flex;align-items:center;justify-content:space-between"><button class="btn ghost sm" style="width:auto;margin:0" data-v72d="1"' + (v72.per === 'sem' || v72.day >= 6 ? ' disabled' : '') + '>‹</button><b>' + esc(dLab) + '</b><button class="btn ghost sm" style="width:auto;margin:0" data-v72d="-1"' + (v72.per === 'sem' || v72.day <= 0 ? ' disabled' : '') + '>›</button></div>' +
-    '<div class="seg" style="margin:8px 0"><button class="' + (v72.per === 'soir' ? 'on' : '') + '" data-v72p="soir">Soirée</button><button class="' + (v72.per === 'sem' ? 'on' : '') + '" data-v72p="sem">Semaine</button></div>' +
+  let h = '<div class="card"><div class="seg" style="margin:0 0 8px"><button class="' + (v72.day === 0 ? 'on' : '') + '" data-v72j="0">Ce soir</button><button class="' + (v72.day === 1 ? 'on' : '') + '" data-v72j="1">Hier</button></div>' +
     '<div style="display:flex;gap:5px;flex-wrap:wrap">' + chip('tout', 'Tout') + chip('cash', '💵 Cash') + chip('emt', '🟡 EMT') + '</div></div>' +
-    '<div class="two" style="grid-template-columns:1fr 1fr 1fr;margin-bottom:10px"><div class="card center" style="margin:0"><b style="font-size:18px">' + list.length + '</b><div class="small">livraisons</div></div><div class="card center" style="margin:0"><b style="font-size:18px;color:#60a5fa">' + money(cash) + '</b><div class="small">cash</div></div><div class="card center" style="margin:0"><b style="font-size:18px">' + money(paie) + '</b><div class="small">ta paye</div></div></div>';
+    ''; // v130 : plus de cases de totaux (livraisons, cash, paye)
   const remBefore = (t) => { let o = ''; while (rj < rq.length && (t == null || tsMs(rq[rj].le) > t)) o += v75RemLine(rq[rj++], me.mid, true); return o; };
   h += '<div class="card">' + (shown.length || rq.length ? shown.map((c) => remBefore(c._t) + '<div class="v72ln" data-v72c="' + c.id + '"><span class="small" style="width:44px;flex:none">' + v72Hm(c._t) + '</span><div style="flex:1;min-width:0"><b>' + esc(c.client || '') + '</b><div class="small">' + qty(c) + (Number(c.frais) ? ' · +' + money(c.frais) + ' frais' : '') + '</div>' + v72Tags(c) + '</div><div style="text-align:right;font-weight:800">' + v72PayHtml(c) + '</div></div>').join('') + remBefore(null) : '<div class="small">Rien pour cette période.</div>') + '</div>' +
-    '<div class="small center" style="margin-bottom:14px">Tu vois tes 7 derniers jours. Pour changer une commande, touche-la : MOUSSE ou ' + OWNER + ' doit approuver.</div>';
+    '<div class="small center" style="margin-bottom:14px">Tu vois ce soir et hier. Pour changer une commande, touche-la : MOUSSE ou ' + OWNER + ' doit approuver.</div>';
   box.innerHTML = h + v72SheetHtml();
   box.querySelectorAll('[data-v72d]').forEach((el) => { el.onclick = () => { v72.day = Math.max(0, Math.min(6, v72.day + Number(el.dataset.v72d))); v72Hist(); }; });
-  box.querySelectorAll('[data-v72p]').forEach((el) => { el.onclick = () => { v72.per = el.dataset.v72p; v72Hist(); }; });
+  box.querySelectorAll('[data-v72j]').forEach((el) => { el.onclick = () => { v72.day = Number(el.dataset.v72j); v72Hist(); }; }); // v130
   box.querySelectorAll('[data-v72f]').forEach((el) => { el.onclick = () => { v72.f = el.dataset.v72f; v72Hist(); }; });
   box.querySelectorAll('[data-v72c]').forEach((el) => { el.onclick = () => { v72.sel = el.dataset.v72c; v72.dem = null; v72.err = ''; v72Hist(); }; });
   v72BindSheet(box);
@@ -5432,7 +5432,7 @@ function v72SheetHtml() {
   let h = '<div class="v72ov"><div class="v72sh">';
   if (!v72.dem) {
     h += '<b style="font-size:17px">' + esc(c.client || '') + '</b><div class="small">' + new Date(tsMs(c.livreeLe)).toLocaleDateString('fr-CA', { weekday: 'short', day: 'numeric', month: 'short' }) + ' · livrée à ' + v72Hm(tsMs(c.livreeLe)) + '</div>' +
-      '<div class="card" style="margin:10px 0"><div class="label">Commande</div><b>' + qty(c) + '</b>' + (Number(c.frais) ? ' · +' + money(c.frais) + ' frais' : '') + '<div style="margin-top:6px;font-weight:800">' + v72PayHtml(c) + '</div><div class="small" style="margin-top:4px">Ta paye : ' + money(Number(c.paie) || 0) + '</div>' + v72Tags(c) + '</div>';
+      '<div class="card" style="margin:10px 0"><div class="label">Commande</div><b>' + qty(c) + '</b>' + (Number(c.frais) ? ' · +' + money(c.frais) + ' frais' : '') + '<div style="margin-top:6px;font-weight:800">' + v72PayHtml(c) + '</div>' + v72Tags(c) + '</div>';
     if (c.demStatut === 'attente') h += '<button class="btn ghost" data-v72x="annuler">Annuler ma demande</button>';
     else if (!c.chg && !c.vente) h += '<button class="btn" data-v72x="dem">✏️ Demander une modification</button>';
     h += '<div class="err">' + esc(v72.err) + '</div><button class="btn ghost" data-v72x="fermer">Fermer</button>';
@@ -5890,15 +5890,16 @@ function v73Draw() {
       '<div class="small" style="color:#86efac">' + (now == null ? '' : Math.round(now) === 0 ? '✓ tout remis' : now < 0 ? 'le dispatch te doit ' + money(-now) : '') + '</div></div>' +
       '<button class="btn" data-v73give="1" style="margin-bottom:12px">💵 Donner du cash au dispatch</button>';
     if (v73.data.err) h += '<div class="err">' + esc(v73.data.err) + '</div>';
-    if (!v73.data.days.length) h += '<div class="card small">Rien depuis 7 jours.</div>';
-    v73.data.days.forEach((x) => {
+    const s0k = soirStart().getTime(), vis = v73.data.days.filter((x) => x.k >= s0k || Math.round(x.reste) !== 0); // v130 : un jour remis (reste 0) disparaît, sauf ce soir
+    if (!vis.length) h += '<div class="card small">Rien ce soir.</div>';
+    vis.forEach((x) => {
       const ln = (lab, v, col) => '<div style="display:flex;justify-content:space-between;padding:2px 0"><span style="color:' + (col || 'inherit') + '">' + lab + '</span><b style="color:' + (col || 'inherit') + ';white-space:nowrap">' + v + '</b></div>';
       h += '<div class="card" data-v73d="' + x.k + '" style="cursor:pointer' + (x.bonT ? ';border-color:#a16207' : '') + '"><div style="display:flex;justify-content:space-between;align-items:baseline"><b style="font-size:15px">' + esc(dt(x.k)) + '</b><span class="small">' + x.n + ' livraison' + (x.n > 1 ? 's' : '') + ' ›</span></div>' +
         ln('💵 Cash ramassé', money(x.cash), '#60a5fa') + ln((v73.data.pret ? '− Ta paye → ton prêt' : '− Ta paye') + (x.tips ? ' + pourboires' : ''), money(x.paie + x.tips)) + ln('− 🚗 Frais de livraison', x.frais ? money(x.frais) : '—', '#5eead4') + ln('− 🎁 Bonus', x.bonT ? money(x.bonT) : '—', '#fbbf24') + (x.depT ? ln('− 🧾 Dépenses', v92M(x.depT), '#fca5a5') : '') +
         ln('− Donné au dispatch', money(x.remisT)) + (x.recuT ? ln('+ Reçu du dispatch', money(x.recuT), '#c4b5fd') : '') + 
         '<div style="display:' + (v73.data.pret ? 'none' : 'flex') + ';justify-content:space-between;border-top:1px solid var(--line);margin-top:4px;padding-top:6px;font-weight:800"><span>Reste</span><span style="color:' + (Math.round(x.reste) === 0 ? '#86efac' : x.reste < 0 ? '#c4b5fd' : '#fcd34d') + '">' + (Math.round(x.reste) === 0 ? '0 $ ✓' : x.reste < 0 ? '−' + money(-x.reste) + ' · on te devait' : money(x.reste)) + '</span></div></div>';
     });
-    h += '<div class="small center" style="margin-bottom:14px">Tes 7 derniers jours. Touche un jour pour le détail.</div>';
+    h += '<div class="small center" style="margin-bottom:14px">Ce soir, et les jours pas encore remis. Touche un jour pour le détail.</div>';
   }
   box.innerHTML = h;
   box.querySelectorAll('[data-v73d]').forEach((el) => { el.onclick = () => { v73.sel = Number(el.dataset.v73d); v73.open = null; v73Draw(); window.scrollTo(0, 0); }; });
