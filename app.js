@@ -4951,6 +4951,7 @@ function drawCash() {
 async function detteSweep() {
   if (!canDette()) return;
   try { await emtDettes(); } catch (e) { console.warn('emtDettes', e); }
+  try { await emtSansRef(); } catch (e) { console.warn('emtSansRef', e); }
   try {
     const qs = await getDocs(query(collection(db, 'commandes'), where('dette', '!=', null)));
     const list = []; qs.forEach((d) => list.push(d));
@@ -5000,12 +5001,30 @@ async function emtDettes() {
   }
 }
 
+// v134 : un EMT marqué « reçu » sans n° de référence (et sans dette) → notification à Wayne, une seule fois par livraison.
+const REF_DEPUIS = new Date('2026-12-21T06:00:00Z').getTime();
+async function emtSansRef() {
+  const t0 = new Date(Math.max(REF_DEPUIS, Date.now() - 2 * 86400000));
+  const qs = await getDocs(query(collection(db, 'commandes'), where('livreeLe', '>=', t0)));
+  for (const d of qs.docs) {
+    const c = Object.assign({ id: d.id }, d.data());
+    if (c.statut !== 'livree' || c.test || c.annuleTest || c.nonRecu || c.refAlerte || c.dette || !['int', 'mix', 'mix3'].includes(c.paieMode)) continue;
+    if (c.emtRef || (c.emtRefs2 || []).length) continue;
+    const p = (await getDoc(doc(db, 'cmdPrive', c.id))).data() || {};
+    const m = Math.round(Number(p.interac) || 0); if (!(m > 0) || (Number(p.padPart) || 0) >= m) continue;
+    const dj = await getDocs(query(collection(db, 'dettes'), where('cmd', '==', c.id)));
+    if (dj.docs.some((x) => x.data().statut !== 'refusee')) continue;
+    await writeBatch(db).update(doc(db, 'commandes', c.id), { refAlerte: true }).commit();
+    notifyMsg('proprietaire', '⚠️ EMT sans n° de réf. : ' + (c.client || 'client') + ' · ' + money(m) + ' · ' + (c.livreurNom || nomDe(c.livreur || '')) + ' — marqué reçu sans preuve.');
+  }
+}
+
 // =====================================================================
 // v47 : mise à jour forcée — toutes les 2 minutes (et quand on revient dans l'app), on regarde la version
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 133;
+const APP_V = 134;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
