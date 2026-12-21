@@ -2733,7 +2733,11 @@ async function dtvPay(x) {
   const att = f.mode === 'pad' && !isOwner(); // v102 : seul le PAD de MOUSSE attend Wayne
   o.statut = att ? 'payee_att' : 'reglee'; if (!att) o.approuveLe = serverTimestamp();
   dtv.busy = true; dtvDraw();
-  try { await writeBatch(db).update(doc(db, 'dettes', x.id), o).commit(); dtv.f = null; dtv.err = ''; dtv.id = null;
+  try { const bt = writeBatch(db); bt.update(doc(db, 'dettes', x.id), o);
+    if (!att && x.cmd && String(x.id).startsWith('emt-')) { // v133 : dette d'un EMT pas reçu payée → la livraison passe à ✓ reçu
+      bt.update(doc(db, 'commandes', x.cmd), { nonRecu: false, dette: null, confirmePar: myMid(), confirmeNom: me.nom || OWNER, confirmeLe: serverTimestamp() });
+      bt.set(doc(db, 'cmdPrive', x.cmd), { recu: true, dette: null }, { merge: true }); }
+    await bt.commit(); dtv.f = null; dtv.err = ''; dtv.id = null;
     if (att) notifyMsg('proprietaire', '🧾 ' + (me.nom || 'MOUSSE') + ' dit que la dette de ' + (x.client || 'client') + ' (' + money(x.montant || 0) + ', ' + (x.livreurNom || nomDe(x.livreur) || '') + ') est payée au terminal ' + o.regleRef + ' — à approuver');
   } catch (e) { dtv.err = msg(e); }
   dtv.busy = false; dtvDraw();
@@ -2764,7 +2768,9 @@ async function dtvBaisse(x, ok) {
 async function dtvDecide(x, ok) {
   if (!x || dtv.busy) return; dtv.busy = true; dtvDraw();
   try {
-    if (ok) await writeBatch(db).update(doc(db, 'dettes', x.id), { statut: 'reglee', approuveLe: serverTimestamp() }).commit();
+    if (ok) { const bt = writeBatch(db); bt.update(doc(db, 'dettes', x.id), { statut: 'reglee', approuveLe: serverTimestamp() });
+      if (x.cmd && String(x.id).startsWith('emt-')) { bt.update(doc(db, 'commandes', x.cmd), { nonRecu: false, dette: null, confirmePar: myMid(), confirmeNom: me.nom || OWNER, confirmeLe: serverTimestamp() }); bt.set(doc(db, 'cmdPrive', x.cmd), { recu: true, dette: null }, { merge: true }); }
+      await bt.commit(); }
     else { await writeBatch(db).update(doc(db, 'dettes', x.id), { statut: 'ouverte', regleMode: deleteField(), regleCash: deleteField(), regleRef: deleteField(), reglePar: deleteField(), regleParNom: deleteField(), regleLe: deleteField(), refusLe: serverTimestamp() }).commit();
       if (x.reglePar && x.reglePar !== 'proprietaire') notifyMsg(x.reglePar, '📒 ' + OWNER + ' dit que la dette de ' + (x.client || 'client') + ' (' + money(x.montant || 0) + ') n’est pas payée'); }
     dtv.id = null; dtv.err = '';
@@ -4944,6 +4950,7 @@ function drawCash() {
 // =====================================================================
 async function detteSweep() {
   if (!canDette()) return;
+  try { await emtDettes(); } catch (e) { console.warn('emtDettes', e); }
   try {
     const qs = await getDocs(query(collection(db, 'commandes'), where('dette', '!=', null)));
     const list = []; qs.forEach((d) => list.push(d));
@@ -4967,12 +4974,38 @@ async function detteSweep() {
 }
 
 
+// v133 : un EMT / crypto « pas reçu » va tout de suite dans les Dettes (dette normale, réglée comme les autres).
+//        Une seule fois par livraison (n° de dette « emt-<commande> »). Si « ✓ reçu » est touché dans l'Historique, detteSweep la règle toute seule.
+async function emtDettes() {
+  const qs = await getDocs(query(collection(db, 'commandes'), where('nonRecu', '==', true)));
+  for (const d of qs.docs) {
+    const c = Object.assign({ id: d.id }, d.data());
+    if (c.statut !== 'livree' || c.test || c.annuleTest || c.dette) continue;
+    const did = 'emt-' + c.id;
+    if ((await getDoc(doc(db, 'dettes', did))).exists()) continue;
+    const deja = await getDocs(query(collection(db, 'dettes'), where('cmd', '==', c.id)));
+    if (deja.docs.some((x) => x.data().statut !== 'refusee')) continue;
+    const p = (await getDoc(doc(db, 'cmdPrive', c.id))).data() || {};
+    let m = Math.round((Number(p.interac) || 0) + (Number(p.cryPart) || 0));
+    if (!m && p.next) m = Math.round((Number(p.next.interac) || 0) + (Number(p.next.cryPart) || 0));
+    if (!m) m = Math.round((Number(p.total) || 0) - (Number(c.cashRecu) || 0));
+    if (!(m > 0)) continue;
+    const cry = (c.paieMode === 'cry' || c.paieMode === 'mixc') && !Number(p.interac);
+    const b = writeBatch(db);
+    b.set(doc(db, 'dettes', did), { client: String(c.client || 'client').slice(0, 60), montant: m, responsable: c.livreur || myMid(), livreur: c.livreur || '', livreurNom: c.livreurNom || nomDe(c.livreur || ''),
+      cmd: c.id, note: (cry ? '🟣 Crypto' : '📲 EMT') + ' pas reçu (ajoutée toute seule)', statut: 'ouverte', creePar: myMid(), creeParNom: me.nom || OWNER, creeLe: serverTimestamp() });
+    b.update(doc(db, 'commandes', c.id), { dette: did });
+    b.set(doc(db, 'cmdPrive', c.id), { dette: did }, { merge: true });
+    await b.commit();
+  }
+}
+
 // =====================================================================
 // v47 : mise à jour forcée — toutes les 2 minutes (et quand on revient dans l'app), on regarde la version
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 132;
+const APP_V = 133;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
