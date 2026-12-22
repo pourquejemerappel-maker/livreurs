@@ -2356,6 +2356,8 @@ async function drawPop2(pop) {
   // v54 : il peut donner tout son cash (sa paye comprise) ; s'il donne plus que ce qu'il doit, le dispatch lui doit la différence.
   const PR = so && so.pret; // v107 : prêt → sa paye est déjà dans le prêt, il donne seulement le cash
   const garde = !PR && livre && !isStaff() ? Math.max(0, (base.paie || 0) + (base.frais || 0) + (base.tips || 0)) : 0, maxCash = PR ? Math.max(0, Math.round(PR.cash)) : Math.max(0, sur + garde);
+  // v135 : on ne donne jamais plus que ce qu'on a sur soi (la paye est gardée) — et ce qui attend déjà « Reçu » compte (pas de double).
+  const attT = att.reduce((a, r) => a + (r.montant || 0), 0), maxDon = Math.max(0, Math.round((PR ? maxCash : sur) - attT));
   let h;
   if (PR) h = v107Pret(PR, 'popTop');
   else if (!isStaff() && sur < 0) h = '<div style="cursor:pointer" id="popTop"><div style="font-size:22px;font-weight:900;color:#c4b5fd">' + money(sur) + '</div><b style="color:#c4b5fd">💜 Le dispatch te doit ' + money(-sur) + '</b>' + (livre ? '<div class="small">' + base.n + ' livraison' + (base.n > 1 ? 's' : '') + ' ce soir</div>' : '') + '</div>';
@@ -2394,21 +2396,22 @@ async function drawPop2(pop) {
   if ($('popGive')) $('popGive').onclick = (e) => { e.stopPropagation(); rm.form = true; rm.err = ''; drawPop(); };
   if ($('popTop')) $('popTop').onclick = () => { if (!rm.form) { rm.form = true; drawPop(); } };
   if ($('popX')) $('popX').onclick = () => { rm.form = false; drawPop(); };
-  if ($('popAmt') && $('popPlus')) $('popAmt').oninput = () => { const m = Math.round(Number($('popAmt').value) || 0), x = m - Math.max(0, sur); $('popPlus').textContent = x > 0 && m <= maxCash ? 'Tu donnes ' + money(x) + ' de plus que ce que tu dois → le dispatch te devra ' + money(x) + '.' : ''; };
+  if ($('popAmt') && $('popPlus')) { const ph = () => { const m = Math.round(Number($('popAmt').value) || 0); $('popPlus').style.color = m > maxDon ? '#f87171' : '#c4b5fd'; $('popPlus').textContent = m > maxDon ? '⛔ Tu as seulement ' + money(maxDon) + ' sur toi. Tu ne peux pas donner plus.' : 'Tu peux donner jusqu’à ' + money(maxDon) + '.'; }; $('popAmt').oninput = ph; ph(); }
   pop.querySelectorAll('[data-to]').forEach((b) => { b.onclick = () => { const v = $('popAmt') && $('popAmt').value; rm.to = b.dataset.to; drawPop().then(() => { if (v && $('popAmt')) $('popAmt').value = v; }); }; });
   pop.querySelectorAll('[data-ann]').forEach((b) => { b.onclick = () => deleteDoc(doc(db, 'remises', b.dataset.ann)).catch(() => {}); });
   if ($('popSend')) $('popSend').onclick = async () => {
     const m = Math.round(Number($('popAmt').value) || 0);
     if (!rm.to || (!rm.dispos[rm.to] && rm.to !== 'proprietaire')) { rm.err = 'Choisis à qui.'; return drawPop(); }
     if (m <= 0) { rm.err = 'Écris le montant.'; return drawPop(); }
-    if (m > (isStaff() ? sur : maxCash)) { rm.err = 'Tu as seulement ' + money(isStaff() ? sur : maxCash) + ' sur toi.'; return drawPop(); }
+    if (m > maxDon) { rm.err = '⛔ Tu as seulement ' + money(maxDon) + ' sur toi' + (attT ? ' (en plus des ' + money(attT) + ' déjà envoyés, en attente)' : '') + '. Tu ne peux pas donner plus.'; return drawPop(); }
+    if (rm.busy) return; rm.busy = true; if ($('popSend')) $('popSend').disabled = true;
     try {
       const rref = doc(collection(db, 'remises'));
       await setDoc(rref, { de: myMid(), deNom: me.nom || OWNER, vers: rm.to, versNom: rm.to === 'proprietaire' ? OWNER : rm.dispos[rm.to].nom, montant: m, statut: 'attente', le: serverTimestamp() });
       if (rm.to === 'proprietaire') notifyRemise(rref.id);
       if (rm.to !== 'proprietaire') notifyDispatch('💵 ' + me.nom + ' te donne ' + money(m) + ' cash', rm.to);
-      rm.form = false; rm.err = ''; drawPop();
-    } catch (e) { rm.err = msg(e); drawPop(); }
+      rm.form = false; rm.err = ''; rm.busy = false; drawPop();
+    } catch (e) { rm.err = msg(e); rm.busy = false; drawPop(); }
   };
 }
 // Côté dispatch : « Fmj te donne 500 $ » → Reçu ✓ / Pas reçu
@@ -5024,7 +5027,7 @@ async function emtSansRef() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 134;
+const APP_V = 135;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
@@ -5204,6 +5207,11 @@ function drawFil() {
     const m = Math.round(Number(fil.remTxt || ($('filAmt') && $('filAmt').value) || 0));
     if (!(m > 0)) { fil.err = 'Écris le montant.'; return drawFil(); }
     $('filGive').disabled = true;
+    if (!own) { try { // v135 : MOUSSE ne donne pas plus que ce qu'il a sur lui (moins ce qui attend déjà « Reçu »)
+      const so = await soldeMoi(), pq = await getDocs(query(collection(db, 'remises'), where('de', '==', mid), where('statut', '==', 'attente')));
+      let pend = 0; pq.forEach((d) => { pend += d.data().montant || 0; }); const mx = Math.max(0, Math.round(so.tot - pend));
+      if (m > mx) { fil.err = '⛔ Tu as seulement ' + money(mx) + ' sur toi' + (pend ? ' (en plus des ' + money(pend) + ' en attente)' : '') + '. Tu ne peux pas donner plus.'; return drawFil(); }
+    } catch (e) { fil.err = msg(e); return drawFil(); } }
     try { const b = writeBatch(db);
       const rref = doc(collection(db, 'remises'));
       b.set(rref, { de: mid, deNom: me.nom || nomDe(mid), vers: 'proprietaire', versNom: OWNER, montant: m, statut: 'attente', le: serverTimestamp() });
