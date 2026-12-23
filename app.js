@@ -669,10 +669,33 @@ $('gGo').onclick = async () => {
 
 // ---------- Ma soirée (livreur) ----------
 const ci = { q: '', pick: null, sugs: [], timer: null, seq: 0 };
-function renderSoiree() {
+// v136 : l'écran du livreur se met à jour tout de suite, même s'il écrit (on garde ce qu'il a tapé).
+let v136Key = '';
+const v136KeyNow = () => (mySoiree ? mySoiree.id + ':' + mySoiree.statut : '-') + '|' + myCmds.map((c) => c.id + ':' + c.statut + ':' + (c.adresse || '') + ':' + c.ordre).join(',');
+function renderSoiree(force) {
   if (!me || !delivers()) return;
-  if (document.activeElement && (['mcCash', 'chatTxt', 'dtAmt', 'dtNote', 'lvMix', 'ciPick', 'lvPayTxt'].includes(document.activeElement.id) || (document.activeElement.tagName === 'INPUT' && /^ub/.test(document.activeElement.id || '')))) return;
-  if (typeof ret !== 'undefined' && ret.busy) return; // ne pas effacer ce qu'il tape
+  const v136Chg = force === true || v136KeyNow() !== v136Key;
+  const v136Typing = document.activeElement && (['mcCash', 'chatTxt', 'dtAmt', 'dtNote', 'lvMix', 'ciPick', 'lvPayTxt'].includes(document.activeElement.id) || (document.activeElement.tagName === 'INPUT' && /^ub/.test(document.activeElement.id || '')));
+  if (v136Typing && !v136Chg) return;
+  const v136Busy = typeof ret !== 'undefined' && ret.busy;
+  if (!v136Chg && v136Busy) return; // ne pas effacer ce qu'il tape
+  const v136Keep = v136Typing || v136Busy; // avant, on ne redessinait pas dans ces cas : on garde tout ce qu'il a tapé
+  const v136Old = myCmds[0] ? myCmds[0].id : '', v136Was = v136Key.split('|')[1] || '';
+  const v136Same = v136Was.split(',')[0].split(':')[0] === v136Old;
+  const v136Vals = {}; const v136Ae = document.activeElement, v136Fid = v136Keep && v136Ae && $('soiree') && $('soiree').contains(v136Ae) ? v136Ae.id : '';
+  const v136Sel = v136Fid && v136Ae.selectionStart != null ? [v136Ae.selectionStart, v136Ae.selectionEnd] : null;
+  if (v136Keep && $('soiree')) $('soiree').querySelectorAll('input[id],textarea[id]').forEach((x) => { if (x.type !== 'checkbox' && x.type !== 'radio' && x.type !== 'file') v136Vals[x.id] = x.value; });
+  v136Key = v136KeyNow();
+  try { v136Body(); } finally {
+    // remettre ce qu'il écrivait (sauf les cases de paiement si sa commande en cours a changé)
+    const perCmd = ['lvPayTxt', 'lvMix', 'mcCash'];
+    Object.keys(v136Vals).forEach((id) => { const x = $(id); if (!x || (!v136Same && perCmd.includes(id))) return; if (x.value !== v136Vals[id]) x.value = v136Vals[id]; });
+    if (v136Fid && $(v136Fid) && document.activeElement !== $(v136Fid) && (v136Same || !perCmd.includes(v136Fid))) { try { $(v136Fid).focus({ preventScroll: true }); if (v136Sel) $(v136Fid).setSelectionRange(v136Sel[0], v136Sel[1]); } catch (e) {} }
+  }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { try { renderSoiree(true); } catch (e) {} } });
+window.addEventListener('pageshow', () => { try { renderSoiree(true); } catch (e) {} });
+function v136Body() {
   const s = mySoiree, mine = st(me.mid);
   let h = '';
   if (!s) {
@@ -5027,7 +5050,7 @@ async function emtSansRef() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 135;
+const APP_V = 136;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
