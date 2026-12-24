@@ -4855,8 +4855,9 @@ async function soldeMoi() {
   // v107 : prêt (ex. Samuel 950 $) : sa paye rembourse le prêt ; le cash ramassé reste à remettre au complet.
   const pr = cm0 && cm0.pret && cm0.pret.base > 0 ? cm0.pret : null;
   if (pr) { const dep = Number(pr.depuis) || 0, G = list.filter((c) => tsMs(c.livreeLe) >= dep && !c.test).reduce((a, c) => { const r = sumUp([c])[0]; return a + (r ? r.cash - r.reste : 0); }, 0);
-    const reste = Math.max(0, pr.base - G), T = tot + pr.base;
-    return { tot: T, ceSoir, avant: 0, pret: { base: pr.base, depuis: dep, rembourse: Math.min(pr.base, G), reste, cash: T - reste, tot: T } }; }
+    const B = pr.base + (Number(pr.cashPret) || 0); // v137 : cash « mangé » déplacé dans le prêt (le total dû ne change pas)
+    const reste = Math.max(0, B - G), T = tot + pr.base;
+    return { tot: T, ceSoir, avant: 0, pret: { base: B, depuis: dep, rembourse: Math.min(B, G), reste, cash: T - reste, tot: T } }; }
   return { tot, ceSoir, avant: tot - ceSoir };
 }
 async function loadCash() {
@@ -4905,7 +4906,8 @@ async function loadCash() {
     Object.keys(team).forEach((id) => { const pr = team[id] && team[id].pret; if (!pr || !(pr.base > 0)) return; // v107 : prêt (paye → prêt, cash à part)
       const p = per(id), dep = Number(pr.depuis) || 0; let G = 0;
       cm.forEach((c) => { if (c.statut === 'livree' && !c.test && c.livreur === id && tsMs(c.livreeLe) >= dep) { const r = sumUp([c])[0]; if (r) G += r.cash - r.reste; } });
-      p.pretB = pr.base; p.pretD = dep; p.pretG = Math.min(pr.base, G); p.pretR = Math.max(0, pr.base - G); p.solde += pr.base; p.pretC = p.solde - p.pretR; });
+      const B = pr.base + (Number(pr.cashPret) || 0); // v137 : cash « mangé » → prêt
+      p.pretB = B; p.pretD = dep; p.pretG = Math.min(B, G); p.pretR = Math.max(0, B - G); p.solde += pr.base; p.pretC = p.solde - p.pretR; });
     cs.data = Object.values(P).sort((a, b) => b.solde - a.solde); cs.raw = { cm, rems, dts }; cs.err = '';
     v86Load(cm); // v86 : crypto chez MOUSSE
   } catch (e) { cs.err = msg(e); }
@@ -5050,7 +5052,7 @@ async function emtSansRef() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 136;
+const APP_V = 137;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
