@@ -584,7 +584,7 @@ function giveSources() {
 function giveTargets(from) {
   const disp = Object.keys(team).filter((id) => team[id].actif && (team[id].role === 'complet' || team[id].role === 'limite'));
   const complets = disp.filter((id) => team[id].role === 'complet');
-  if (isOwner()) return from === RESERVE ? disp.concat(complets.map(DEP)).concat(livreursIds()) : disp.concat(livreursIds()); // propriétaire → MOUSSE, son dépôt, lost, ou un livreur (de la réserve ou du dépôt)
+  if (isOwner()) return from === RESERVE ? disp.concat(complets.map(DEP)).concat(livreursIds()) : [RESERVE].concat(disp).concat(livreursIds()); // v138 : du dépôt → ma réserve // propriétaire → MOUSSE, son dépôt, lost, ou un livreur (de la réserve ou du dépôt)
   if (me.role === 'complet') {                                                               // MOUSSE : entre lui et son dépôt, ou à lost
     const other = from === DEP(me.mid) ? me.mid : DEP(me.mid);
     return [other].concat(disp.filter((id) => id !== me.mid)).concat(livreursIds());    // + n'importe quel livreur (il accepte)
@@ -615,7 +615,7 @@ function renderStock() {
   $('giveCard').classList.toggle('hide', !tg.length);
   if (give.to && tg.indexOf(give.to) < 0) give.to = null;
   if (!give.to && tg.length === 1) give.to = tg[0];
-  const lbl = (id) => (me.role === 'complet' && id === me.mid ? 'Sur moi' : me.role === 'complet' && id === DEP(me.mid) ? 'Mon dépôt' : nomDe(id));
+  const lbl = (id) => (isOwner() && id === RESERVE ? 'Ma réserve' : me.role === 'complet' && id === me.mid ? 'Sur moi' : me.role === 'complet' && id === DEP(me.mid) ? 'Mon dépôt' : nomDe(id));
   $('giveTitle').textContent = isOwner() ? 'Donner du stock' : me.role === 'complet' ? 'Déplacer / donner du stock' : 'Retourner du stock';
   $('giveWho').innerHTML = (srcs.length > 1 ? '<div class="small" style="margin-bottom:6px">De :</div><div class="who" id="giveFrom">' + srcs.map((id) => '<button data-id="' + id + '" class="' + (give.from === id ? 'on' : '') + '">' + esc(id === RESERVE ? 'Réserve' : lbl(id)) + (id === RESERVE ? '' : ' (' + qty(st(id)) + ')') + '</button>').join('') + '</div><div class="small" style="margin-bottom:6px">Vers :</div>' : '') +
     '<div class="who" id="giveTo">' + tg.map((id) => '<button data-id="' + id + '" class="' + (give.to === id ? 'on' : '') + '">' + esc(lbl(id)) + '</button>').join('') + '</div>';
@@ -625,7 +625,7 @@ function renderStock() {
   { let gd = $('gDk'); if (!gd) { const g0 = $('gXL').closest('.step'); if (g0 && g0.parentNode) { gd = document.createElement('div'); gd.id = 'gDk'; g0.parentNode.insertBefore(gd, g0.nextSibling); } } // v108 : drinks
     if (gd) { gd.innerHTML = '<div class="small" style="margin:6px 0 4px;color:#d8b4fe;font-weight:800">🍾 Drinks</div>' + DK.map((k) => dkRowH(k, give[k] || 0, 'data-gk', false)).join('');
       gd.querySelectorAll('[data-gk]').forEach((b) => { b.onclick = () => { give[b.dataset.gk] = Math.max(0, (give[b.dataset.gk] || 0) + Number(b.dataset.d)); $('gErr').textContent = ''; renderStock(); }; }); } }
-  $('gGo').textContent = (me.role === 'limite' ? 'Retourner' : me.role === 'complet' && (give.to === me.mid || give.to === DEP(me.mid)) ? 'Déplacer' : 'Donner') + (give.to ? ' → ' + lbl(give.to) : '');
+  $('gGo').textContent = (isOwner() && give.to === RESERVE ? 'Reprendre' : me.role === 'limite' ? 'Retourner' : me.role === 'complet' && (give.to === me.mid || give.to === DEP(me.mid)) ? 'Déplacer' : 'Donner') + (give.to ? ' → ' + lbl(give.to) : '');
   $('mvts').innerHTML = mvts.map((m) => m.type === 'correction' ? hhmm(m.le) + ' · ✏️ ' + esc(nomDe(m.de)) + ' corrigé : ' + qty(m.avant || {}) + ' → ' + qty(m.apres || {}) + ' · par ' + esc(nomDe(m.par)) : hhmm(m.le) + ' · ' + esc(nomDe(m.de)) + ' → ' + esc(nomDe(m.vers)) + ' : ' + qty(m) + (m.type === 'load' ? ' (load)' : m.type === 'recharge' ? ' (recharge)' : m.type === 'annulation' ? ' (livraison annulée' + (m.client ? ' : ' + esc(m.client) : '') + ')' : m.type === 'ajustement' ? ' (livraison ajustée' + (m.client ? ' : ' + esc(m.client) : '') + ')' : '') + (m.par && m.par !== m.de ? ' · par ' + esc(nomDe(m.par)) : '')).join('<br>') || 'Aucun mouvement pour l’instant.';
 }
 document.querySelectorAll('#giveCard .step button').forEach((b) => { b.onclick = () => { give[b.dataset.k] = Math.max(0, give[b.dataset.k] + Number(b.dataset.d)); $('gErr').textContent = ''; renderStock(); }; });
@@ -655,6 +655,14 @@ $('gGo').onclick = async () => {
       await w0.commit();
       const qui = isDep(give.to) ? give.to.replace(/-depot$/, '') : give.to;
       notifyDispatch('📦 Le propriétaire te donne ' + qty(give) + (isDep(give.to) ? ' (au dépôt)' : isDep(src) ? ' (pris de ton dépôt)' : '') + ' — accepte dans Gotham', qui);
+      give.L = 0; give.XL = 0; DK.forEach((k) => { give[k] = 0; }); renderStock(); $('gGo').disabled = false; return;
+    }
+    if (isOwner() && give.to === RESERVE) { // v138 : le propriétaire reprend du dépôt vers sa réserve (rien à accepter, la réserve ne compte rien)
+      if (src === RESERVE) return ($('gErr').textContent = 'Choisis le dépôt.');
+      const wr = writeBatch(db);
+      wr.set(doc(db, 'stocks', src), Object.assign({ L: increment(-give.L), XL: increment(-give.XL) }, dkInc(give, -1)), { merge: true });
+      wr.set(doc(collection(db, 'mouvements')), { ...dkPick(give), de: src, vers: RESERVE, L: give.L, XL: give.XL, type: 'retour', par: me.mid, le: serverTimestamp() });
+      await wr.commit();
       give.L = 0; give.XL = 0; DK.forEach((k) => { give[k] = 0; }); renderStock(); $('gGo').disabled = false; return;
     }
     const b = writeBatch(db);
@@ -5052,7 +5060,7 @@ async function emtSansRef() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 137;
+const APP_V = 138;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
