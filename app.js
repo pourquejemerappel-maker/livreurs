@@ -208,7 +208,7 @@ function setTab(t) {
 // ---------- Équipe (propriétaire seulement) ----------
 // members/{id} : nom, rôle, fait aussi des livraisons, actif, compte de connexion actuel.
 // paies/{id}   : paie par livraison (seulement le propriétaire et la personne elle-même la voient).
-let team = {}, paies = {};
+let team = {}, paies = {}, retires = new Set(); // v139 : retires = personnes enlevées de partout (historique gardé)
 const paieTxt = (p) => (p == null ? 'paie à entrer' : p + ' $ / livraison');
 // v48 : Alpha = compte de test (seulement lui). Le robot efface ses traces 15 min après chaque action (v62).
 const isAlpha = (id) => id === 'alpha';
@@ -414,7 +414,7 @@ function startLive() {
   setTimeout(startV92, 0); // v92 : dépenses
   ss.list = null; ss.ask = null; lastPing = 0; setTimeout(startSessions, 0);
   sortis = {}; setTimeout(startSortis, 0);
-  stops.push(onSnapshot(collection(db, 'members'), (qs) => { team = {}; qs.forEach((d) => { if (!hidId(d.id)) team[d.id] = d.data(); }); renderTeam(); limStocks(); renderAll(); }, () => {}));
+  stops.push(onSnapshot(collection(db, 'members'), (qs) => { team = {}; retires = new Set(); qs.forEach((d) => { if (d.data().retire) { retires.add(d.id); return; } if (!hidId(d.id)) team[d.id] = d.data(); }); renderTeam(); limStocks(); renderAll(); }, () => {}));
   if (isOwner()) stops.push(onSnapshot(collection(db, 'paies'), (qs) => { paies = {}; qs.forEach((d) => { paies[d.id] = d.data().paie; }); renderTeam(); }, () => {}));
   else if (me.mid) stops.push(onSnapshot(doc(db, 'paies', me.mid), (s) => { if (s.exists()) paies[me.mid] = s.data().paie; }, () => {}));
   // Stock : le propriétaire et le dispatch complet voient tout ; les autres seulement le leur.
@@ -4916,7 +4916,7 @@ async function loadCash() {
       cm.forEach((c) => { if (c.statut === 'livree' && !c.test && c.livreur === id && tsMs(c.livreeLe) >= dep) { const r = sumUp([c])[0]; if (r) G += r.cash - r.reste; } });
       const B = pr.base + (Number(pr.cashPret) || 0); // v137 : cash « mangé » → prêt
       p.pretB = B; p.pretD = dep; p.pretG = Math.min(B, G); p.pretR = Math.max(0, B - G); p.solde += pr.base; p.pretC = p.solde - p.pretR; });
-    cs.data = Object.values(P).sort((a, b) => b.solde - a.solde); cs.raw = { cm, rems, dts }; cs.err = '';
+    cs.data = Object.values(P).filter((p) => !retires.has(p.id)).sort((a, b) => b.solde - a.solde); cs.raw = { cm, rems, dts }; cs.err = '';
     v86Load(cm); // v86 : crypto chez MOUSSE
   } catch (e) { cs.err = msg(e); }
   cs.busy = false; drawCash();
@@ -4950,6 +4950,8 @@ function drawCash() {
     if (!disp && p.rendAtt && (isStaff() || isOwner())) h += '<div style="padding:8px 14px 12px;border-top:1px solid var(--line);color:#c4b5fd">⏳ <b>' + money(p.rendAtt) + '</b> donné · attend que ' + esc(p.nom) + ' confirme « Reçu ✓ »</div>';
     else if (!disp && Math.round(p.solde) < 0 && (isStaff() || isOwner())) h += '<div style="padding:8px 14px 12px;border-top:1px solid var(--line)"><div style="color:#c4b5fd;font-weight:800;margin-bottom:6px">💜 Tu lui dois ' + money(-p.solde) + '</div>' +
       (cs.rend === p.id ? '<button class="btn sm" style="background:#7c3aed;color:#fff" data-rend="' + esc(p.id) + '">Sûr ? Appuie encore : je lui ai donné ' + money(-p.solde) + '</button>' : '<button class="btn sm" style="background:#7c3aed;color:#fff" data-rend="' + esc(p.id) + '">💵 Je lui ai donné ' + money(-p.solde) + '</button>') + '<div class="small" style="margin-top:4px">Il devra confirmer « Reçu ✓ ».</div></div>';
+    { const dest = Object.keys(team).find((x) => team[x].role === 'complet' && team[x].actif); // v139 : le propriétaire transfère le cash de quelqu'un au dispatch (il doit confirmer « Reçu »)
+      if (o && isOwner() && dest && dest !== p.id && team[p.id] && Math.round(p.solde) > 0 && !p.pretB) h += '<div style="padding:8px 14px 12px;border-top:1px solid var(--line)">' + (cs.tr === p.id ? '<button class="btn sm" data-tr="' + esc(p.id) + '">Sûr ? Appuie encore : ' + esc(p.nom) + ' donne ' + money(p.solde) + ' à ' + esc(team[dest].nom) + '</button>' : '<button class="btn sm" data-tr="' + esc(p.id) + '">↪️ Transférer son cash (' + money(p.solde) + ') à ' + esc(team[dest].nom) + '</button>') + '<div class="small" style="margin-top:4px">' + esc(team[dest].nom) + ' reçoit la notification et confirme « Reçu ✓ ».</div></div>'; }
     if (o && !disp && (isOwner() || me.role === 'complet')) h += v73BonForm(p); // v73
     if (o) Object.values(p.days).sort((a, b) => b.k - a.k).forEach((d) => {
       h += '<div style="padding:6px 14px;background:var(--card2);border-top:1px solid var(--line);font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em">' + esc(new Date(d.k).toLocaleDateString('fr-CA', { weekday: 'short', day: 'numeric', month: 'short' })) + '</div>';
@@ -4969,6 +4971,14 @@ function drawCash() {
   v73BindBon(box); // v73
   v82Bind(box); // v82
   v86Bind(box); // v86
+  box.querySelectorAll('[data-tr]').forEach((el) => { el.onclick = async (e) => { e.stopPropagation(); // v139
+    const id = el.dataset.tr, p = (cs.data || []).find((x) => x.id === id), dest = Object.keys(team).find((x) => team[x].role === 'complet' && team[x].actif); if (!p || !dest || !isOwner()) return;
+    if (cs.tr !== id) { cs.tr = id; return drawCash(); }
+    cs.tr = null; el.disabled = true; const m = Math.round(p.solde);
+    try { await setDoc(doc(collection(db, 'remises')), { de: id, deNom: p.nom, vers: dest, versNom: team[dest].nom, montant: m, statut: 'attente', le: serverTimestamp(), par: myMid(), note: 'transfert fait par ' + OWNER });
+      notifyDispatch('💵 ' + p.nom + ' te donne ' + money(m) + ' cash', dest); cs.err = ''; } catch (e2) { cs.err = msg(e2); }
+    loadCash();
+  }; });
   box.querySelectorAll('[data-rend]').forEach((el) => { el.onclick = async () => {
     const id = el.dataset.rend, p = (cs.data || []).find((x) => x.id === id); if (!p) return;
     if (cs.rend !== id) { cs.rend = id; return drawCash(); }
@@ -5060,7 +5070,7 @@ async function emtSansRef() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 138;
+const APP_V = 139;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
