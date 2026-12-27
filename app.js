@@ -1468,8 +1468,13 @@ async function qAct(a, id) {
     if (a === 'cancel') {
       menuOpen = null;
       const b = writeBatch(db);
-      b.update(doc(db, 'commandes', id), { statut: 'annulee', annuleePar: me.mid, finLe: serverTimestamp() });
+      const dejaLivree = c.statut === 'livree'; // v140 : annulée après la livraison → le stock retourne au livreur (comme dans l'Historique)
+      b.update(doc(db, 'commandes', id), Object.assign({ statut: 'annulee', annuleePar: me.mid, finLe: serverTimestamp() }, dejaLivree ? { annuleLe: serverTimestamp(), annulePar: me.mid } : {}));
       b.update(doc(db, 'cmdPrive', id), { actif: false });
+      if (dejaLivree && c.livreur) {
+        b.set(doc(db, 'stocks', c.livreur), Object.assign({ L: increment(c.L || 0), XL: increment(c.XL || 0) }, dkInc(c, 1)), { merge: true });
+        b.set(doc(collection(db, 'mouvements')), { ...dkPick(c), de: 'annulation', vers: c.livreur, L: c.L || 0, XL: c.XL || 0, type: 'annulation', client: c.client || '', cmd: id, par: myMid(), le: serverTimestamp() });
+      }
       if (await v92Promo(b, Object.assign({ id }, c)) && c.soiree) b.update(doc(db, 'soirees', c.soiree), { livrees: increment(1) }); // v92
       if (c.suivi) b.update(doc(db, 'suivi', c.suivi), { actif: false, statut: 'annulee' });
       return await b.commit();
@@ -4994,10 +4999,28 @@ function drawCash() {
 //       (« ✓ EMT / crypto reçu », paiement changé dans l'Historique et accepté par le livreur…).
 //       Tourne chez Wayne et MOUSSE (ceux qui peuvent régler une dette), chaque minute.
 // =====================================================================
+// v140 : quantité changée à la porte → le détail du paiement (cmdPrive) suit, même si le dispatch n'avait pas l'écran ouvert.
+let v140Last = 0, v140First = true;
+async function v140QtySweep() {
+  if (!(isOwner() || isStaff()) || Date.now() - v140Last < 5 * 60000) return; v140Last = Date.now();
+  const since = new Date(Date.now() - (v140First ? 30 : 3) * 86400000); v140First = false;
+  const qs = await getDocs(query(collection(db, 'commandes'), where('qtyLe', '>=', since)));
+  for (const x of qs.docs) { const c = x.data(); if (!c.qtyLe || c.test) continue;
+    const ms = tsMs(c.qtyLe), ps = await getDoc(doc(db, 'cmdPrive', x.id)); if (!ps.exists()) continue; const p = ps.data();
+    if (p.qtyMs === ms || p.porteMs) continue;
+    const t0 = p.total0 != null ? p.total0 : (p.total || 0), tN = t0 + (c.qtyDelta || 0);
+    const up = { total0: t0, total: tN, qtyMs: ms };
+    const md = c.paieMode || p.mode; if (md !== p.mode) up.mode = md;
+    if (md === 'cash') up.cash = tN; // le reste du paiement (EMT, crypto…) ne change pas : le cash prend la différence
+    else if (md === 'mix' || md === 'mixc' || md === 'mix3') up.cash = Math.max(0, tN - (Number(p.interac) || 0) - (Number(p.cryPart) || 0) - (Number(p.padPart) || 0) - (Number(p.carte) || 0));
+    await setDoc(doc(db, 'cmdPrive', x.id), up, { merge: true }).catch(() => {});
+  }
+}
 async function detteSweep() {
   if (!canDette()) return;
   try { await emtDettes(); } catch (e) { console.warn('emtDettes', e); }
   try { await emtSansRef(); } catch (e) { console.warn('emtSansRef', e); }
+  try { await v140QtySweep(); } catch (e) { console.warn('qtySweep', e); }
   try {
     const qs = await getDocs(query(collection(db, 'commandes'), where('dette', '!=', null)));
     const list = []; qs.forEach((d) => list.push(d));
@@ -5070,7 +5093,7 @@ async function emtSansRef() {
 //       d'app.js dans index.html. Plus récente → bande bleue, mise à jour après 10 s (ou tout de suite),
 //       mais jamais pendant qu'on écrit dans une case.
 // =====================================================================
-const APP_V = 139;
+const APP_V = 140;
 const maj = { v: 0, t: null, left: 0 };
 const typingNow = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && String(a.value || '').length > 0; };
 async function majCheck() {
